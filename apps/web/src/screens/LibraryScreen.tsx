@@ -1,29 +1,32 @@
-import type { createJellyfinCore, Movie } from '@jellyfin-tv/core';
-import { createResource, createSignal, For, Show } from 'solid-js';
+import type { createJellyfinCore } from '@jellyfin-tv/core';
+import { createResource, createSignal, Show } from 'solid-js';
+import type { Navigator } from '../navigator';
+import { PosterGrid } from './PosterGrid';
 
-export function LibraryScreen(props: {
-  jellyfin: ReturnType<typeof createJellyfinCore>;
-  onPlay(movie: Movie): void;
-}) {
-  const [searchText, setSearchText] = createSignal('');
-  const [submittedSearch, setSubmittedSearch] = createSignal({ text: '' });
-  const [movies] = createResource(submittedSearch, ({ text }) => props.jellyfin.library.listMovies(text));
+export function LibraryScreen(props: { jellyfin: ReturnType<typeof createJellyfinCore>; navigator: Navigator }) {
+  const saved = props.navigator.libraryState;
+  const [searchText, setSearchText] = createSignal(saved.searchText);
+  const [request, setRequest] = createSignal({ ...saved });
+  const [items] = createResource(request, ({ isShowingShows, searchText: text }) =>
+    isShowingShows ? props.jellyfin.library.listShows(text) : props.jellyfin.library.listMovies(text));
+
+  function update(isShowingShows: boolean): void {
+    saved.isShowingShows = isShowingShows;
+    saved.searchText = searchText();
+    setRequest({ ...saved });
+  }
 
   return (
     <section>
-      <form onSubmit={(event) => { event.preventDefault(); setSubmittedSearch({ text: searchText() }); }}>
-        <input aria-label="Search movies" placeholder="Search movies" value={searchText()}
+      <button classList={{ secondary: request().isShowingShows }} onClick={() => update(false)}>Movies</button>
+      <button classList={{ secondary: !request().isShowingShows }} onClick={() => update(true)}>Shows</button>
+      <form onSubmit={(event) => { event.preventDefault(); update(request().isShowingShows); }}>
+        <input aria-label="Search" placeholder="Search" value={searchText()}
           onInput={(event) => setSearchText(event.currentTarget.value)} />
       </form>
-      <Show when={!movies.loading} fallback={<p>Loading movies…</p>}>
-        <Show when={!movies.error} fallback={<p class="error">Could not load movies. Search to try again.</p>}>
-          <For each={movies()} fallback={<p>No movies found.</p>}>
-            {(movie) => (
-              <button class="movie" onClick={() => props.onPlay(movie)}>
-                {movie.title} {movie.year ? `(${movie.year})` : ''} {movie.resumeSeconds > 0 ? ', resume' : ''}
-              </button>
-            )}
-          </For>
+      <Show when={!items.loading} fallback={<p>Loading…</p>}>
+        <Show when={!items.error} fallback={<p class="error">Could not load the library. Search to try again.</p>}>
+          <PosterGrid items={items()} navigator={props.navigator} />
         </Show>
       </Show>
     </section>

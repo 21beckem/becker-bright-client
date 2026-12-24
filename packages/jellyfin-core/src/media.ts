@@ -1,13 +1,27 @@
 import { createApiClient } from './apiClient';
 import { JellyfinError } from './errors';
 import { Platform } from './platform';
-import { booleanValue, listSkippingInvalidItems, numberValue, objectOf, optional, stringValue } from './validation';
+import { booleanValue, listSkippingInvalidItems, numberValue, objectOf, optional, stringValue, Validated } from './validation';
 
 const TICKS_PER_SECOND = 10000000;
 const MAXIMUM_BITRATE = 120000000;
 
 export interface SignedInContext { serverUrl: string; accessToken: string; userId: string }
-export interface Movie { id: string; title: string; year?: number; resumeSeconds: number }
+export interface MediaItem {
+  id: string;
+  type: string;
+  title: string;
+  year?: number;
+  overview?: string;
+  runtimeMinutes?: number;
+  officialRating?: string;
+  genres: string[];
+  posterUrl?: string;
+  resumeSeconds: number;
+  seriesId?: string;
+  seasonNumber?: number;
+  episodeNumber?: number;
+}
 
 export interface PlaybackSession {
   url: string;
@@ -19,14 +33,26 @@ export interface PlaybackSession {
   reportStarted(): Promise<void>;
   reportProgress(positionSeconds: number, isPaused: boolean): Promise<void>;
   stop(positionSeconds: number): Promise<void>;
+  /** What the server is really converting. Undefined until it reports. */
+  getConversionStatus(): Promise<{ isVideoOriginal: boolean; isAudioOriginal: boolean } | undefined>;
 }
 
-const movieItem = objectOf({
+const itemFields = {
   Id: stringValue,
   Name: stringValue,
+  Type: stringValue,
   ProductionYear: optional(numberValue),
+  Overview: optional(stringValue),
+  RunTimeTicks: optional(numberValue),
+  OfficialRating: optional(stringValue),
+  Genres: optional(listSkippingInvalidItems(stringValue, () => undefined)),
+  ImageTags: optional(objectOf({ Primary: optional(stringValue) })),
   UserData: optional(objectOf({ PlaybackPositionTicks: optional(numberValue) })),
-});
+  SeriesId: optional(stringValue),
+  ParentIndexNumber: optional(numberValue),
+  IndexNumber: optional(numberValue),
+};
+const baseItem = objectOf(itemFields);
 
 const mediaSource = objectOf({
   Id: stringValue,
@@ -38,23 +64,64 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
   const api = createApiClient(platform);
   const warn = (reason: string) => platform.logger.warn(reason);
 
-  async function listMovies(searchText = ''): Promise<Movie[]> {
-    const { serverUrl, accessToken, userId } = requireSignedIn();
-    const query: Record<string, string> = {
-      userId, IncludeItemTypes: 'Movie', Recursive: 'true', SortBy: 'SortName', Limit: '50',
-    };
-    if (searchText) query.SearchTerm = searchText;
-    const result = await api.requestValidated(
-      { method: 'GET', serverUrl, path: '/Items', query, accessToken },
-      objectOf({ Items: listSkippingInvalidItems(movieItem, warn) }),
-    );
-    return result.Items.map((item) => ({
+  // The last "stopped" report. Item requests wait for it so resume positions are fresh.
+  let pendingStopReport: Promise<unknown> = Promise.resolve();
+
+  function toMediaItem(serverUrl: string, item: Validated<typeof baseItem>): MediaItem {
+    const posterTag = item.ImageTags?.Primary;
+    return {
       id: item.Id,
+      type: item.Type,
       title: item.Name,
       year: item.ProductionYear,
+      overview: item.Overview,
+      runtimeMinutes: item.RunTimeTicks ? Math.round(item.RunTimeTicks / TICKS_PER_SECOND / 60) : undefined,
+      officialRating: item.OfficialRating,
+      genres: item.Genres ?? [],
+      posterUrl: posterTag
+        ? `${serverUrl}/Items/${encodeURIComponent(item.Id)}/Images/Primary?fillWidth=300&quality=90&tag=${encodeURIComponent(posterTag)}`
+        : undefined,
       resumeSeconds: (item.UserData?.PlaybackPositionTicks ?? 0) / TICKS_PER_SECOND,
-    }));
+      seriesId: item.SeriesId,
+      seasonNumber: item.ParentIndexNumber,
+      episodeNumber: item.IndexNumber,
+    };
   }
+
+  async function listItems(path: string, parameters: Record<string, string>): Promise<MediaItem[]> {
+    await pendingStopReport;
+    const { serverUrl, accessToken, userId } = requireSignedIn();
+    const result = await api.requestValidated(
+      { method: 'GET', serverUrl, path, query: { userId, ...parameters }, accessToken },
+      objectOf({ Items: listSkippingInvalidItems(baseItem, warn) }),
+    );
+    return result.Items.map((item) => toMediaItem(serverUrl, item));
+  }
+
+  function listByType(itemType: 'Movie' | 'Series', searchText: string) {
+    const parameters: Record<string, string> = {
+      IncludeItemTypes: itemType, Recursive: 'true', SortBy: 'SortName', Limit: '100',
+    };
+    if (searchText) parameters.SearchTerm = searchText;
+    return listItems('/Items', parameters);
+  }
+
+  const library = {
+    listMovies: (searchText = '') => listByType('Movie', searchText),
+    listShows: (searchText = '') => listByType('Series', searchText),
+    listSeasons: (seriesId: string) => listItems(`/Shows/${encodeURIComponent(seriesId)}/Seasons`, {}),
+    listEpisodes: (seriesId: string, seasonId: string) =>
+      listItems(`/Shows/${encodeURIComponent(seriesId)}/Episodes`, { seasonId, fields: 'Overview' }),
+    async getItemDetails(itemId: string): Promise<MediaItem> {
+      await pendingStopReport;
+      const { serverUrl, accessToken, userId } = requireSignedIn();
+      const item = await api.requestValidated(
+        { method: 'GET', serverUrl, path: `/Items/${encodeURIComponent(itemId)}`, query: { userId }, accessToken },
+        baseItem,
+      );
+      return toMediaItem(serverUrl, item);
+    },
+  };
 
   function deviceProfile() {
     const capabilities = platform.playbackCapabilities();
@@ -140,8 +207,20 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
       startSeconds,
       reportStarted: () => report('/Sessions/Playing', startSeconds, false),
       reportProgress: (positionSeconds, isPaused) => report('/Sessions/Playing/Progress', positionSeconds, isPaused),
+      async getConversionStatus() {
+        const sessions = await api.requestValidated(
+          { method: 'GET', serverUrl, accessToken, path: '/Sessions', query: { deviceId: platform.device.deviceId } },
+          listSkippingInvalidItems(objectOf({
+            TranscodingInfo: optional(objectOf({ IsVideoDirect: booleanValue, IsAudioDirect: booleanValue })),
+          }), warn),
+        );
+        const info = sessions.find((session) => session.TranscodingInfo)?.TranscodingInfo;
+        return info && { isVideoOriginal: info.IsVideoDirect, isAudioOriginal: info.IsAudioDirect };
+      },
       async stop(positionSeconds) {
-        await report('/Sessions/Playing/Stopped', positionSeconds, false);
+        const stopReport = report('/Sessions/Playing/Stopped', positionSeconds, false);
+        pendingStopReport = stopReport;
+        await stopReport;
         if (isDirect) return;
         await api.requestIgnoringBody({
           method: 'DELETE', serverUrl, accessToken, path: '/Videos/ActiveEncodings',
@@ -151,5 +230,5 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
     };
   }
 
-  return { library: { listMovies }, playback: { prepare } };
+  return { library, playback: { prepare } };
 }

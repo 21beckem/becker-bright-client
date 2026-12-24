@@ -1,13 +1,12 @@
-import type { createJellyfinCore, Movie, PlaybackSession } from '@jellyfin-tv/core';
+import type { createJellyfinCore, PlaybackSession } from '@jellyfin-tv/core';
 import Hls from 'hls.js';
 import { createSignal, onCleanup, onMount } from 'solid-js';
 
-const BACK_KEY_CODES = [8, 27, 461]; // Backspace, Escape, LG Back
 const PROGRESS_INTERVAL_MILLISECONDS = 10000;
 
 export function PlayerScreen(props: {
   jellyfin: ReturnType<typeof createJellyfinCore>;
-  movie: Movie;
+  movie: { id: string; title: string; resumeSeconds: number };
   onClose(): void;
 }) {
   let video!: HTMLVideoElement;
@@ -24,9 +23,8 @@ export function PlayerScreen(props: {
       });
       if (isClosed) return void prepared.stop(lastPositionSeconds);
       playback = prepared;
-      setStatus(prepared.method === 'directPlay'
-        ? 'Direct play'
-        : `Converted by server ${prepared.conversionReasons}`);
+      setStatus(prepared.method === 'directPlay' ? 'Direct play' : 'Converted by server');
+      if (prepared.method === 'serverConverted') window.setTimeout(() => void showConversion(prepared), 5000);
       video.onloadedmetadata = () => { video.currentTime = prepared.startSeconds; };
       if (prepared.delivery === 'hls' && Hls.isSupported()) {
         hls = new Hls({ startPosition: prepared.startSeconds });
@@ -43,6 +41,13 @@ export function PlayerScreen(props: {
     }
   }
 
+  async function showConversion(prepared: PlaybackSession): Promise<void> {
+    const conversion = await prepared.getConversionStatus().catch(() => undefined);
+    if (!conversion || isClosed) return;
+    const describe = (isOriginal: boolean) => (isOriginal ? 'original' : 'converted');
+    setStatus(`Video: ${describe(conversion.isVideoOriginal)}. Audio: ${describe(conversion.isAudioOriginal)}.`);
+  }
+
   function handleVideoError(): void {
     // The device claimed it could play the original but could not, so ask for a stream.
     if (playback?.method !== 'directPlay') {
@@ -55,8 +60,7 @@ export function PlayerScreen(props: {
   }
 
   function handleKey(event: KeyboardEvent): void {
-    if (BACK_KEY_CODES.includes(event.keyCode)) props.onClose();
-    else if (event.key === 'ArrowLeft') video.currentTime -= 10;
+    if (event.key === 'ArrowLeft') video.currentTime -= 10;
     else if (event.key === 'ArrowRight') video.currentTime += 10;
     else if (event.key === 'Enter' || event.key === ' ') video.paused ? void video.play() : video.pause();
     else return;

@@ -1,6 +1,8 @@
-import { createJellyfinCore, JellyfinError, Movie, QuickConnectAttempt, SessionState } from '@jellyfin-tv/core';
-import { createSignal, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
+import { createJellyfinCore, JellyfinError, QuickConnectAttempt, SessionState } from '@jellyfin-tv/core';
+import { createEffect, createSignal, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
 import { createBrowserPlatform } from './platform/browserPlatform';
+import { createNavigator } from './navigator';
+import { DetailsScreen } from './screens/DetailsScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { PlayerScreen } from './screens/PlayerScreen';
 import { ServerScreen } from './screens/ServerScreen';
@@ -11,9 +13,8 @@ export function App() {
   const [session, setSession] = createSignal<SessionState>(jellyfin.getState());
   const [isRestoring, setIsRestoring] = createSignal(true);
   const [isBusy, setIsBusy] = createSignal(false);
-  const [isChangingServer, setIsChangingServer] = createSignal(false);
   const [errorMessage, setErrorMessage] = createSignal('');
-  const [playingMovie, setPlayingMovie] = createSignal<Movie>();
+  const navigator = createNavigator();
   let currentAttempt: QuickConnectAttempt | undefined;
 
   onCleanup(jellyfin.subscribe(setSession));
@@ -45,13 +46,27 @@ export function App() {
 
   const connect = (address: string) => runAction(async () => {
     await jellyfin.connectToServer(address);
-    setIsChangingServer(false);
+    navigator.reset();
   });
 
   const openServerSettings = () => {
     currentAttempt?.cancel();
     setErrorMessage('');
-    setIsChangingServer(true);
+    navigator.push({ name: 'server' });
+  };
+
+  // Signing out or changing server leaves no library screens to go back to.
+  createEffect((wasSignedIn: boolean) => {
+    const isSignedIn = session().status === 'signedIn';
+    if (wasSignedIn && !isSignedIn) navigator.reset();
+    return isSignedIn;
+  }, false);
+
+  const screenOfType = <Name extends ReturnType<typeof navigator.current>['name']>(name: Name) => {
+    const screen = navigator.current();
+    return screen.name === name
+      ? (screen as Extract<ReturnType<typeof navigator.current>, { name: Name }>)
+      : undefined;
   };
 
   const server = () => {
@@ -71,16 +86,19 @@ export function App() {
     <main>
       <Show when={!isRestoring()} fallback={<p>Loading…</p>}>
         <Switch>
-          <Match when={isChangingServer() || !server()}>
+          <Match when={screenOfType('server') || !server()}>
             <ServerScreen initialAddress={server()?.url ?? ''} isBusy={isBusy()} onConnect={connect}
-              onBack={server() ? () => setIsChangingServer(false) : undefined} />
+              onBack={server() ? navigator.back : undefined} />
           </Match>
-          <Match when={session().status === 'signedIn' && playingMovie()}>
-            <PlayerScreen jellyfin={jellyfin} movie={playingMovie()!} onClose={() => setPlayingMovie(undefined)} />
+          <Match when={session().status === 'signedIn' && screenOfType('player')} keyed>
+            {(screen) => <PlayerScreen jellyfin={jellyfin} movie={screen} onClose={navigator.back} />}
+          </Match>
+          <Match when={session().status === 'signedIn' && screenOfType('details')} keyed>
+            {(screen) => <DetailsScreen jellyfin={jellyfin} navigator={navigator} itemId={screen.itemId} />}
           </Match>
           <Match when={session().status === 'signedIn'}>
             <h1>Welcome, {userName()}</h1>
-            <LibraryScreen jellyfin={jellyfin} onPlay={setPlayingMovie} />
+            <LibraryScreen jellyfin={jellyfin} navigator={navigator} />
             <button class="secondary" onClick={() => runAction(() => jellyfin.signOut())}>Sign out</button>
           </Match>
           <Match when={session().status === 'serverUnreachable'}>

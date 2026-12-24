@@ -7,7 +7,7 @@ import { normalizeServerUrl } from './serverUrl';
 import { booleanValue, parseJson } from './validation';
 
 export * from './errors';
-export type { Movie, PlaybackSession } from './media';
+export type { MediaItem, PlaybackSession } from './media';
 export * from './platform';
 
 export interface Server { url: string; name: string }
