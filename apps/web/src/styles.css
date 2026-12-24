@@ -1,0 +1,19 @@
+:root { color-scheme: dark; --background: #1d1b3a; --surface: #2e2b57; --text: #f3f0ff; --muted: #bbb5e0; --focus: #ffc857; }
+body { margin: 0; background: var(--background); color: var(--text); font: clamp(18px, 1.8vw, 36px)/1.5 "Trebuchet MS", sans-serif; }
+main { padding: 8vh 8vw; max-width: 40em; }
+h1 { font-size: 2.2em; line-height: 1.1; margin: 0 0 .8em; }
+p, label { color: var(--muted); }
+label { display: block; }
+input, button { font: inherit; border: 0; border-radius: .3em; padding: .6em 1.2em; margin: 0 .6em .8em 0; }
+input { display: block; width: 100%; box-sizing: border-box; background: var(--surface); color: var(--text); }
+button { background: var(--text); color: var(--background); font-weight: bold; }
+button.secondary { background: var(--surface); color: var(--text); }
+input:focus, button:focus { outline: .18em solid var(--focus); outline-offset: .12em; }
+.code { margin: .5em 0 1em; font-size: 4em; font-weight: bold; }
+.code span { display: inline-block; min-width: 1em; margin-right: .12em; text-align: center; background: var(--surface); border-radius: .12em; }
+.error { color: var(--focus); }
+button.movie { display: block; width: 100%; text-align: left; background: var(--surface); color: var(--text); }
+.player { position: fixed; inset: 0; background: #000; }
+.player video { width: 100%; height: 100%; }
+.player p { position: absolute; top: 0; left: 1em; }
+.player button { position: absolute; top: 1em; right: 1em; }

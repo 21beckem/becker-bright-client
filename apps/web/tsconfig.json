@@ -1,0 +1,5 @@
+{ "compilerOptions": { "target": "ES2020", "lib": ["ES2020", "DOM"], "types": ["vite/client"],
+    "module": "ESNext", "moduleResolution": "bundler", "strict": true, "noEmit": true,
+    "jsx": "preserve", "jsxImportSource": "solid-js",
+    "baseUrl": ".", "paths": { "@jellyfin-tv/core": ["../../packages/jellyfin-core/src/index.ts"] } },
+  "include": ["src"] }
