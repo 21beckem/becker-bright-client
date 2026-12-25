@@ -22,5 +22,12 @@ button.poster { width: 9em; padding: .3em; background: var(--surface); color: va
 .details > div { max-width: 40em; }
 .player { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; }
 .player video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
-.player p { position: absolute; top: 0; left: 1em; }
-.player button { position: absolute; top: 1em; right: 1em; }
+.player header, .player footer { position: absolute; left: 0; right: 0; padding: 1em 4vw; background: rgba(0,0,0,.75); }
+.player header { top: 0; }
+.player footer { bottom: 0; text-align: center; }
+.player footer p { margin: 0 0 .5em; }
+.player progress { width: 100%; }
+.notice { position: absolute; top: 45%; width: 100%; text-align: center; font-size: 2em; text-shadow: 0 0 .3em #000; pointer-events: none; }
+.thumb button.poster { width: 16em; }
+.thumb .art { height: 8.7em; }
+.thumb .details > img { width: 24em; height: 13.5em; }

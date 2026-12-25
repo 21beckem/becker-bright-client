@@ -1,13 +1,13 @@
 import { createApiClient } from './apiClient';
 import { JellyfinError } from './errors';
-import { createMediaServices, SignedInContext } from './media';
+import { createMediaServices, ImageStyle, SignedInContext } from './media';
 import { Platform } from './platform';
 import * as schemas from './schemas';
 import { normalizeServerUrl } from './serverUrl';
 import { booleanValue, parseJson } from './validation';
 
 export * from './errors';
-export type { MediaItem, PlaybackSession } from './media';
+export type { ImageStyle, MediaItem, PlaybackSession } from './media';
 export * from './platform';
 
 export interface Server { url: string; name: string }
@@ -30,7 +30,7 @@ const STORAGE_KEY = 'jellyfin-session';
 const POLL_INTERVAL_MILLISECONDS = 3000;
 const MAXIMUM_CONSECUTIVE_POLL_FAILURES = 5;
 
-export function createJellyfinCore(platform: Platform) {
+export function createJellyfinCore(platform: Platform, options: { imageStyle?: ImageStyle } = {}) {
   const api = createApiClient(platform);
   const listeners = new Set<(state: SessionState) => void>();
   let state: SessionState = { status: 'needsServer' };
@@ -217,7 +217,7 @@ export function createJellyfinCore(platform: Platform) {
   }
 
   return {
-    ...createMediaServices(platform, requireSignedIn),
+    ...createMediaServices(platform, requireSignedIn, options.imageStyle ?? 'portrait'),
     getState: (): SessionState => state,
     subscribe(listener: (state: SessionState) => void): () => void {
       listeners.add(listener);

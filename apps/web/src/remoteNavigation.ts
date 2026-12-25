@@ -3,8 +3,8 @@ export function enableRemoteNavigation(): void {
   window.addEventListener('keydown', (event) => {
     const direction = ({ ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] } as
       Record<string, [number, number]>)[event.key];
-    // The player uses the arrows for seeking.
-    if (!direction || document.querySelector('.player')) return;
+    // With its controls hidden, the player uses the arrows for seeking.
+    if (!direction || document.querySelector('.player:not(.overlay-open)')) return;
     const [x, y] = direction;
     const focused = document.activeElement;
     // In a text box, left and right still move the cursor.

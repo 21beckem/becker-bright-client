@@ -10,7 +10,11 @@ export function LibraryScreen(props: { jellyfin: ReturnType<typeof createJellyfi
   const [items] = createResource(request, ({ isShowingShows, searchText: text }) =>
     isShowingShows ? props.jellyfin.library.listShows(text) : props.jellyfin.library.listMovies(text));
 
+  // Only entering the page moves focus. Switching tabs or searching leaves it alone.
+  let isFirstLoad = true;
+
   function update(isShowingShows: boolean): void {
+    isFirstLoad = false;
     saved.isShowingShows = isShowingShows;
     saved.searchText = searchText();
     setRequest({ ...saved });
@@ -26,7 +30,7 @@ export function LibraryScreen(props: { jellyfin: ReturnType<typeof createJellyfi
       </form>
       <Show when={!items.loading} fallback={<p>Loading…</p>}>
         <Show when={!items.error} fallback={<p class="error">Could not load the library. Search to try again.</p>}>
-          <PosterGrid items={items()} navigator={props.navigator} />
+          <PosterGrid items={items()} navigator={props.navigator} focusFirst={isFirstLoad} />
         </Show>
       </Show>
     </section>

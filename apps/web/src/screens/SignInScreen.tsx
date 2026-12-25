@@ -23,7 +23,7 @@ export function SignInScreen(props: {
         <div class="code" role="img" aria-label={props.code}>
           <For each={props.code?.split('')}>{(digit) => <span aria-hidden="true">{digit}</span>}</For>
         </div>
-        <button onClick={() => props.onCancel()}>Cancel</button>
+        <button ref={(element) => window.setTimeout(() => element.focus())} onClick={() => props.onCancel()}>Cancel</button>
       </Show>
       <button class="secondary" onClick={() => props.onChangeServer()}>Change server</button>
     </section>

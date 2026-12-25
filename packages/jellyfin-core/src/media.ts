@@ -7,6 +7,9 @@ const TICKS_PER_SECOND = 10000000;
 const MAXIMUM_BITRATE = 120000000;
 
 export interface SignedInContext { serverUrl: string; accessToken: string; userId: string }
+/** portrait: tall posters. thumb: landscape thumbnails. */
+export type ImageStyle = 'portrait' | 'thumb';
+
 export interface MediaItem {
   id: string;
   type: string;
@@ -16,7 +19,7 @@ export interface MediaItem {
   runtimeMinutes?: number;
   officialRating?: string;
   genres: string[];
-  posterUrl?: string;
+  imageUrl?: string;
   resumeSeconds: number;
   seriesId?: string;
   seasonNumber?: number;
@@ -46,7 +49,12 @@ const itemFields = {
   RunTimeTicks: optional(numberValue),
   OfficialRating: optional(stringValue),
   Genres: optional(listSkippingInvalidItems(stringValue, () => undefined)),
-  ImageTags: optional(objectOf({ Primary: optional(stringValue) })),
+  ImageTags: optional(objectOf({ Primary: optional(stringValue), Thumb: optional(stringValue) })),
+  BackdropImageTags: optional(listSkippingInvalidItems(stringValue, () => undefined)),
+  ParentThumbItemId: optional(stringValue),
+  ParentThumbImageTag: optional(stringValue),
+  ParentBackdropItemId: optional(stringValue),
+  ParentBackdropImageTags: optional(listSkippingInvalidItems(stringValue, () => undefined)),
   UserData: optional(objectOf({ PlaybackPositionTicks: optional(numberValue) })),
   SeriesId: optional(stringValue),
   ParentIndexNumber: optional(numberValue),
@@ -60,15 +68,29 @@ const mediaSource = objectOf({
   TranscodingUrl: optional(stringValue),
 });
 
-export function createMediaServices(platform: Platform, requireSignedIn: () => SignedInContext) {
+export function createMediaServices(platform: Platform, requireSignedIn: () => SignedInContext, imageStyle: ImageStyle) {
   const api = createApiClient(platform);
   const warn = (reason: string) => platform.logger.warn(reason);
 
   // The last "stopped" report. Item requests wait for it so resume positions are fresh.
   let pendingStopReport: Promise<unknown> = Promise.resolve();
 
+  function chooseImageUrl(serverUrl: string, item: Validated<typeof baseItem>): string | undefined {
+    const image = (itemId: string | undefined, kind: string, tag: string | undefined) =>
+      itemId && tag
+        ? `${serverUrl}/Items/${encodeURIComponent(itemId)}/Images/${kind}?fillWidth=${imageStyle === 'thumb' ? 480 : 300}&quality=90&tag=${encodeURIComponent(tag)}`
+        : undefined;
+    const primary = image(item.Id, 'Primary', item.ImageTags?.Primary);
+    // An episode's primary image is already a landscape still.
+    if (imageStyle === 'portrait' || item.Type === 'Episode') return primary;
+    return image(item.Id, 'Thumb', item.ImageTags?.Thumb)
+      ?? image(item.Id, 'Backdrop/0', item.BackdropImageTags?.[0])
+      ?? image(item.ParentThumbItemId, 'Thumb', item.ParentThumbImageTag)
+      ?? image(item.ParentBackdropItemId, 'Backdrop/0', item.ParentBackdropImageTags?.[0])
+      ?? primary;
+  }
+
   function toMediaItem(serverUrl: string, item: Validated<typeof baseItem>): MediaItem {
-    const posterTag = item.ImageTags?.Primary;
     return {
       id: item.Id,
       type: item.Type,
@@ -78,9 +100,7 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
       runtimeMinutes: item.RunTimeTicks ? Math.round(item.RunTimeTicks / TICKS_PER_SECOND / 60) : undefined,
       officialRating: item.OfficialRating,
       genres: item.Genres ?? [],
-      posterUrl: posterTag
-        ? `${serverUrl}/Items/${encodeURIComponent(item.Id)}/Images/Primary?fillWidth=300&quality=90&tag=${encodeURIComponent(posterTag)}`
-        : undefined,
+      imageUrl: chooseImageUrl(serverUrl, item),
       resumeSeconds: (item.UserData?.PlaybackPositionTicks ?? 0) / TICKS_PER_SECOND,
       seriesId: item.SeriesId,
       seasonNumber: item.ParentIndexNumber,

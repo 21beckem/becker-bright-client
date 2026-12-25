@@ -27,16 +27,14 @@ export function DetailsScreen(props: {
 
   return (
     <section>
-      <button class="secondary" ref={(element) => window.setTimeout(() => {
-        if (!props.navigator.rememberedFocusKey()) element.focus();
-      })} onClick={props.navigator.back}>Back</button>
+      <button class="secondary" onClick={props.navigator.back}>Back</button>
       <Show when={!details.error} fallback={<p class="error">Could not load this title.</p>}>
         <Show when={details()} fallback={<p>Loading…</p>}>
           {(loaded) => (
             <>
               <div class="details">
-                <Show when={loaded().item.posterUrl}>
-                  <img src={loaded().item.posterUrl} alt="" />
+                <Show when={loaded().item.imageUrl}>
+                  <img src={loaded().item.imageUrl} alt="" />
                 </Show>
                 <div>
                   <h1>{loaded().item.title}</h1>
@@ -44,8 +42,8 @@ export function DetailsScreen(props: {
                   <p>{loaded().item.overview}</p>
                   <Show when={isPlayable(loaded().item)}>
                     <For each={loaded().item.resumeSeconds > 0 ? ['Resume', 'Start over'] : ['Play']}>
-                      {(label) => (
-                        <button data-focus-key={label} ref={restoreFocus(props.navigator, label)}
+                      {(label, index) => (
+                        <button ref={(element) => window.setTimeout(() => { if (index() === 0) element.focus(); })}
                           onClick={() => play(loaded().item, label === 'Start over' ? 0 : loaded().item.resumeSeconds)}>
                           {label}
                         </button>
@@ -55,7 +53,7 @@ export function DetailsScreen(props: {
                 </div>
               </div>
               <Show when={!isPlayable(loaded().item)}>
-                <PosterGrid items={loaded().children} navigator={props.navigator} />
+                <PosterGrid items={loaded().children} navigator={props.navigator} focusFirst />
               </Show>
             </>
           )}

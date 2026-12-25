@@ -1,6 +1,7 @@
 import { createJellyfinCore, JellyfinError, QuickConnectAttempt, SessionState } from '@jellyfin-tv/core';
 import { createEffect, createSignal, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
 import { createBrowserPlatform } from './platform/browserPlatform';
+import { config } from './config';
 import { createNavigator } from './navigator';
 import { DetailsScreen } from './screens/DetailsScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
@@ -9,7 +10,7 @@ import { ServerScreen } from './screens/ServerScreen';
 import { SignInScreen } from './screens/SignInScreen';
 
 export function App() {
-  const jellyfin = createJellyfinCore(createBrowserPlatform());
+  const jellyfin = createJellyfinCore(createBrowserPlatform(), { imageStyle: config.imageStyle });
   const [session, setSession] = createSignal<SessionState>(jellyfin.getState());
   const [isRestoring, setIsRestoring] = createSignal(true);
   const [isBusy, setIsBusy] = createSignal(false);
@@ -83,7 +84,7 @@ export function App() {
   };
 
   return (
-    <main>
+    <main classList={{ thumb: config.imageStyle === 'thumb' }}>
       <Show when={!isRestoring()} fallback={<p>Loading…</p>}>
         <Switch>
           <Match when={screenOfType('server') || !server()}>
@@ -104,7 +105,7 @@ export function App() {
           <Match when={session().status === 'serverUnreachable'}>
             <h1>Can’t reach {server()?.name}</h1>
             <p>Check that the server is on, then try again.</p>
-            <button disabled={isBusy()} onClick={() => runAction(() => jellyfin.restoreSession())}>Try again</button>
+            <button ref={(element) => window.setTimeout(() => element.focus())} disabled={isBusy()} onClick={() => runAction(() => jellyfin.restoreSession())}>Try again</button>
             <button class="secondary" onClick={openServerSettings}>Change server</button>
           </Match>
           <Match when={server()}>
