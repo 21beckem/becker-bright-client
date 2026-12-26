@@ -255,15 +255,15 @@ test('one show page exposes every season and episode focus updates details in pl
   await page.locator('[data-focus-key="all-s"]').click();
   await expect(page.getByRole('heading', { name: 'Season 1', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Season 2', exact: true })).toBeVisible();
-  const artwork = await page.locator('.details > img').getAttribute('src');
+  const artwork = await page.locator('.details > .art img').getAttribute('src');
   await page.locator('[data-focus-key="episode-a"]').focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('[data-focus-key="episode-b"]')).toBeFocused();
   await expect(page.getByText('Overview of b.', { exact: true })).toBeVisible();
-  await expect(page.locator('.details > img')).toHaveAttribute('src', artwork!);
+  await expect(page.locator('.details > .art img')).toHaveAttribute('src', artwork!);
   await page.locator('[data-focus-key="episode-c"]').focus();
   await expect(page.getByRole('heading', { name: 'Green show', exact: true })).toBeInViewport();
-  await expect(page.locator('.details > img')).toHaveAttribute('src', artwork!);
+  await expect(page.locator('.details > .art img')).toHaveAttribute('src', artwork!);
   await page.locator('[data-focus-key="episode-b"]').focus();
   await expect(page.getByRole('heading', { name: 'Green show', exact: true })).toBeInViewport();
   await page.keyboard.press('Enter');
@@ -353,18 +353,18 @@ test('remote scrubbing previews without seeking, accelerates on hold, and commit
   const slider = page.getByRole('slider', { name: 'Playback position' });
   await slider.focus();
   await page.keyboard.press('ArrowRight');
-  await expect(slider).toHaveValue('130');
+  await expect(slider).toHaveAttribute('aria-valuenow', '130');
   expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBe(100);
   await expect(page.getByAltText('Seek preview')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(slider).toHaveValue('100');
+  await expect(slider).toHaveAttribute('aria-valuenow', '100');
   await expect(page.locator('.player')).toBeVisible();
   await page.keyboard.down('ArrowRight');
   await page.clock.runFor(3200);
   await page.keyboard.up('ArrowRight');
-  expect(Number(await slider.inputValue())).toBeGreaterThan(100 + 17 * 30);
+  expect(Number(await slider.getAttribute('aria-valuenow'))).toBeGreaterThan(100 + 17 * 30);
   expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBe(100);
-  const target = Number(await slider.inputValue());
+  const target = Number(await slider.getAttribute('aria-valuenow'));
   await page.keyboard.press('Enter');
   expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBe(target);
   const bounds = (await slider.boundingBox())!;
@@ -483,4 +483,59 @@ test('Right from the menu restores the first item of the content row it was ente
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('[data-focus-key="all-s"]')).toBeFocused();
+});
+
+
+test('local icons load and player controls expose their state', async ({ page }) => {
+  await signIn(page);
+  await expect(page.locator('.sidebar .fa-solid')).toHaveCount(5);
+  expect(await page.evaluate(async () => {
+    await document.fonts.load('900 20px "Font Awesome 6 Free"');
+    return document.fonts.check('900 20px "Font Awesome 6 Free"');
+  })).toBe(true);
+  await page.locator('[data-focus-key="resume-m"]').click();
+  const spinner = page.locator('.buffering .fa-spinner');
+  await expect(spinner).toHaveCSS('animation-name', 'fa-spin');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(spinner).toHaveCSS('animation-iteration-count', '1');
+  await expect(page.getByRole('button', { name: 'Pause', exact: true }).locator('.fa-pause')).toBeVisible();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Play', exact: true }).locator('.fa-play')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Exit', exact: true }).locator('.fa-right-from-bracket')).toBeVisible();
+});
+
+test('custom timeline clamps dragging, cancels drafts, and disables unknown duration', async ({ page }) => {
+  await signIn(page);
+  await page.locator('[data-focus-key="resume-m"]').click();
+  const slider = page.getByRole('slider', { name: 'Playback position' });
+  await expect(slider).toHaveAttribute('aria-disabled', 'true');
+  await slider.dispatchEvent('keydown', { key: 'End' });
+  await expect(slider).toHaveAttribute('aria-valuenow', '0');
+  await page.locator('video').evaluate((video: HTMLVideoElement) => {
+    Object.defineProperty(video, 'duration', { value: 1000, configurable: true });
+    video.currentTime = 100;
+    video.dispatchEvent(new Event('durationchange'));
+    video.dispatchEvent(new Event('timeupdate'));
+  });
+  await slider.focus();
+  await page.keyboard.press('End');
+  await expect(slider).toHaveAttribute('aria-valuenow', '1000');
+  await page.keyboard.press('Escape');
+  await expect(slider).toHaveAttribute('aria-valuenow', '100');
+  const bounds = (await slider.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width + 20, bounds.y);
+  await expect(slider).toHaveAttribute('aria-valuenow', '1000');
+  expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBe(100);
+  await page.mouse.up();
+  expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBe(1000);
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await page.getByRole('button', { name: 'Pause', exact: true }).focus();
+  await expect(slider).toHaveAttribute('aria-valuenow', '1000');
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await slider.dispatchEvent('pointercancel', { pointerId: 42 });
+  await expect(slider).toHaveAttribute('aria-valuenow', '1000');
 });

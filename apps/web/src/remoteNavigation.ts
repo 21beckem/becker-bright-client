@@ -16,7 +16,7 @@ export function enableRemoteNavigation(): void {
     const row = origin.closest('.media-row, .grid, .keyboard, [data-focus-row]');
     if (!row) return origin;
     const top = origin.getBoundingClientRect().top;
-    const peers = Array.from(row.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)'))
+    const peers = Array.from(row.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [role="slider"]:not([aria-disabled="true"])'))
       .filter((peer) => peer.getClientRects().length && (row.matches('.media-row') || Math.abs(peer.getBoundingClientRect().top - top) < 2));
     return peers.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0] ?? origin;
   }
@@ -27,7 +27,7 @@ export function enableRemoteNavigation(): void {
     if (event.pointerType === 'touch' || (event.clientX === pointerX && event.clientY === pointerY)) return;
     pointerX = event.clientX;
     pointerY = event.clientY;
-    const control = (event.target as Element | null)?.closest<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+    const control = (event.target as Element | null)?.closest<HTMLElement>('button:not(:disabled), input:not(:disabled), [role="slider"]:not([aria-disabled="true"])');
     if (!control || control === document.activeElement || control.closest('[hidden], [inert]')) return;
     const dialog = document.querySelector('[role="dialog"]');
     if (dialog && !dialog.contains(control)) return;
@@ -41,11 +41,11 @@ export function enableRemoteNavigation(): void {
     if (event.defaultPrevented || !direction || document.querySelector('.player:not(.overlay-open)')) return;
     const [x, y] = direction;
     const focused = document.activeElement;
-    if (focused?.matches('input[type="range"]') && x !== 0) return;
+    if (focused?.matches('[role="slider"]') && x !== 0) return;
     // In a text box, left and right still move the cursor.
     if (x !== 0 && focused instanceof HTMLInputElement && (x > 0 || focused.selectionStart !== 0)) return;
     const scope = document.querySelector('[role="dialog"]') ?? document;
-    const controls = Array.from(scope.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)'))
+    const controls = Array.from(scope.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled), [role="slider"]:not([aria-disabled="true"])'))
       .filter((control) => control.getClientRects().length > 0 && !control.closest('[inert]'));
     event.preventDefault();
     if (!focused || !controls.includes(focused as HTMLElement)) {

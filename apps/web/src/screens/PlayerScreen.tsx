@@ -1,3 +1,4 @@
+import { Icon } from "../components/Icon";
 import type { createJellyfinCore, PlaybackSession } from '@jellyfin-tv/core';
 import Hls from 'hls.js';
 import { createSignal, onCleanup, onMount, Show } from 'solid-js';
@@ -30,7 +31,7 @@ export function PlayerScreen(props: {
   const [isChangingSubtitles, setIsChangingSubtitles] = createSignal(false);
   const [position, setPosition] = createSignal(props.movie.resumeSeconds);
   const [duration, setDuration] = createSignal(0);
-  const [seekNotice, setSeekNotice] = createSignal('');
+  const [seekNotice, setSeekNotice] = createSignal<1 | -1>();
   let overlayTimer: number | undefined;
   let noticeTimer: number | undefined;
   let playButton: HTMLButtonElement | undefined;
@@ -86,9 +87,9 @@ export function PlayerScreen(props: {
     if (!hasStarted) return;
     video.currentTime = Math.max(0, video.currentTime + direction * config.seekSeconds);
     if (isOverlayOpen()) return restartOverlayTimer();
-    setSeekNotice(direction > 0 ? `» ${config.seekSeconds} seconds` : `« ${config.seekSeconds} seconds`);
+    setSeekNotice(direction);
     window.clearTimeout(noticeTimer);
-    noticeTimer = window.setTimeout(() => setSeekNotice(''), 1200);
+    noticeTimer = window.setTimeout(() => setSeekNotice(undefined), 1200);
   }
 
   function formatTime(totalSeconds: number): string {
@@ -237,12 +238,12 @@ export function PlayerScreen(props: {
           if (video.currentTime > 0) lastPositionSeconds = video.currentTime;
           setPosition(video.currentTime);
         }} />
-      <div class="notice" role="status">{seekNotice()}</div>
-      <Show when={isBuffering()}><div class="buffering" role="status">Loading…</div></Show>
+      <div class="notice" role="status"><Show when={seekNotice()}>{(direction) => <><Icon name={direction() > 0 ? "rotate-right" : "rotate-left"} /> {config.seekSeconds} seconds</>}</Show></div>
+      <Show when={isBuffering()}><div class="buffering" role="status" aria-label="Loading"><Icon name="spinner" spin /></div></Show>
       <Show when={isOverlayOpen()}>
         <header>
-          <button class="secondary" onClick={() => props.onClose()}>Exit</button>
-          <span>{props.movie.title}: {status()}</span>
+          <button class="secondary" onClick={() => props.onClose()} aria-label="Exit">Exit</button>
+          <span style="font-size: 1.5em;">{props.movie.title}</span>
         </header>
         <footer>
           <Scrubber position={position()} duration={duration()} frames={previewFrames()}
@@ -250,14 +251,14 @@ export function PlayerScreen(props: {
             onCommit={(seconds) => { video.currentTime = seconds; lastPositionSeconds = seconds; setPosition(seconds); reportProgress(); }} />
           <p>{formatTime(position())} / {formatTime(duration())}</p>
           <div class="playback-actions" data-focus-row>
-          <button class="secondary" onClick={() => seek(-1)}>« {config.seekSeconds}s</button>
-          <button ref={playButton} data-default-focus onClick={() => (video.paused ? resume() : pause())}>
-            {isPaused() ? 'Play' : 'Pause'}
+          <button class="secondary" aria-label={`Back ${config.seekSeconds} seconds`} onClick={() => seek(-1)}><Icon name="rotate-left" /> {config.seekSeconds}</button>
+          <button ref={playButton} data-default-focus aria-label={isPaused() ? "Play" : "Pause"} onClick={() => (video.paused ? resume() : pause())}>
+            <Icon name={isPaused() ? "play" : "pause"} />
           </button>
-          <button class="secondary" onClick={() => seek(1)}>{config.seekSeconds}s »</button>
-          <button class="secondary" aria-pressed={subtitlesEnabled()} disabled={!hasSubtitles() || isChangingSubtitles()}
+          <button class="secondary" aria-label={`Forward ${config.seekSeconds} seconds`} onClick={() => seek(1)}><Icon name="rotate-right" /> {config.seekSeconds}</button>
+          <button class="secondary" aria-pressed={subtitlesEnabled()} disabled={!hasSubtitles() || isChangingSubtitles()} style="position: absolute; right: 0;"
             onClick={() => void toggleSubtitles()}>
-            Subtitles: {subtitlesEnabled() ? 'On' : 'Off'}{!hasSubtitles() ? ' (unavailable)' : ''}
+            <Icon name="closed-captioning" /> Subtitles: {subtitlesEnabled() ? 'On' : 'Off'}{!hasSubtitles() ? ' (unavailable)' : ''}
           </button>
           </div>
         </footer>

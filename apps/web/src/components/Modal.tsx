@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { createUniqueId, JSX, onCleanup, onMount } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { isBackKey } from '../navigator';
@@ -49,8 +50,8 @@ export function ConfirmModal(props: { title: string; message: string; confirmLab
   return <Modal title={props.title} onCancel={props.onCancel}>
     <p>{props.message}</p>
     <div class="modal-actions">
-      <button class="secondary" data-modal-cancel onClick={props.onCancel}>Cancel</button>
-      <button onClick={props.onConfirm}>{props.confirmLabel}</button>
+      <button class="secondary" data-modal-cancel onClick={props.onCancel}><Icon name="xmark" /> Cancel</button>
+      <button onClick={props.onConfirm}><Icon name="right-from-bracket" /> {props.confirmLabel}</button>
     </div>
   </Modal>;
 }

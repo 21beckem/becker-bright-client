@@ -1,3 +1,4 @@
+import { Icon } from "./components/Icon";
 import { createJellyfinCore, JellyfinError, QuickConnectAttempt, SessionState } from '@jellyfin-tv/core';
 import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
 import { createBrowserPlatform } from './platform/browserPlatform';
@@ -21,9 +22,9 @@ export function App() {
   const [isNavOpen, setIsNavOpen] = createSignal(false);
   const [confirmation, setConfirmation] = createSignal<'signOut' | 'exit'>();
   const sections: { id: Section; label: string; icon: string }[] = [
-    { id: 'search', label: 'Search', icon: '⌕' }, { id: 'home', label: 'Home', icon: '⌂' },
-    { id: 'movies', label: 'Movies', icon: '▣' }, { id: 'shows', label: 'Shows', icon: '▤' },
-    { id: 'settings', label: 'Settings', icon: '⚙' },
+    { id: 'search', label: 'Search', icon: 'magnifying-glass' }, { id: 'home', label: 'Home', icon: 'house' },
+    { id: 'movies', label: 'Movies', icon: 'film' }, { id: 'shows', label: 'Shows', icon: 'tv' },
+    { id: 'settings', label: 'Settings', icon: 'gear' },
   ];
   navigator.setExitHandler(() => setConfirmation('exit'));
   let currentAttempt: QuickConnectAttempt | undefined;
@@ -129,7 +130,7 @@ export function App() {
             <For each={sections}>{(section) => <button class="secondary" data-focus-key={`nav-${section.id}`}
               aria-label={section.label} aria-current={navigator.section() === section.id ? 'page' : undefined}
               onClick={() => navigator.selectSection(section.id)}>
-              <span aria-hidden="true">{section.icon}</span><span>{section.label}</span>
+              <Icon name={section.icon} /><span>{section.label}</span>
             </button>}</For>
           </nav>
         </Show>
@@ -148,7 +149,7 @@ export function App() {
               userName={userName()} serverName={server()?.name ?? ''} onSignOut={() => setConfirmation('signOut')} />
           </Match>
           <Match when={session().status === 'serverUnreachable'}>
-            <h1>Can’t reach {server()?.name}</h1>
+            <h1>Can't reach {server()?.name}</h1>
             <p>Check that the server is on, then try again.</p>
             <button ref={(element) => window.setTimeout(() => element.focus())} disabled={isBusy()} onClick={() => runAction(() => jellyfin.restoreSession())}>Try again</button>
             <button class="secondary" onClick={openServerSettings}>Change server</button>

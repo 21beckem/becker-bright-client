@@ -8,6 +8,13 @@ export function Scrubber(props: { position: number; duration: number; frames?: F
   const [draft, setDraft] = createSignal<number>();
   const [hover, setHover] = createSignal<number>();
   const [imageFailed, setImageFailed] = createSignal(false);
+  let pointer: number | undefined;
+  const value = () => Math.max(0, Math.min(props.duration, draft() ?? props.position));
+  const percent = () => props.duration > 0 ? value() / props.duration * 100 : 0;
+  function pointerTime(event: PointerEvent) {
+    const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    return Math.round(Math.max(0, Math.min(props.duration, (event.clientX - bounds.left) / Math.max(1, bounds.width) * props.duration)));
+  }
   let holdTimer: number | undefined;
   let heldKey = '';
   let heldAt = 0;
@@ -27,15 +34,15 @@ export function Scrubber(props: { position: number; duration: number; frames?: F
     setDraft(undefined);
     setHover(undefined);
   }
-  function cancel() { stopHold(); setDraft(undefined); setHover(undefined); }
+  function cancel() { pointer = undefined; stopHold(); setDraft(undefined); setHover(undefined); }
   function step(direction: number, multiplier = 1) {
     setDraft((value) => Math.max(0, Math.min(props.duration, (value ?? props.position) + direction * config.scrubStepSeconds * multiplier)));
   }
   onMount(() => {
     const back = (event: Event) => { if (draft() !== undefined) { event.preventDefault(); cancel(); } };
     window.addEventListener('app-back', back);
-    window.addEventListener('blur', stopHold);
-    onCleanup(() => { stopHold(); window.removeEventListener('app-back', back); window.removeEventListener('blur', stopHold); });
+    window.addEventListener('blur', cancel);
+    onCleanup(() => { stopHold(); window.removeEventListener('app-back', back); window.removeEventListener('blur', cancel); });
   });
   return <div class="scrubber">
     <Show when={previewTime() !== undefined}>
@@ -49,18 +56,34 @@ export function Scrubber(props: { position: number; duration: number; frames?: F
         <span>{time(previewTime()!)} / {time(props.duration)}</span>
       </div>
     </Show>
-    <input type="range" aria-label="Playback position" aria-valuetext={time(draft() ?? props.position)}
-      min="0" max={props.duration || 1} step="1" value={draft() ?? props.position} disabled={props.duration <= 0}
+    <div class="timeline" role="slider" aria-label="Playback position" aria-orientation="horizontal"
+      aria-valuetext={`${time(value())} of ${time(props.duration)}`}
+      aria-valuemin={0} aria-valuemax={props.duration || 0} aria-valuenow={value()}
+      aria-disabled={props.duration <= 0} tabIndex={props.duration > 0 ? 0 : -1}
+      style={{ '--position': `${percent()}%` }}
       onBlur={cancel}
-      onInput={(event) => setDraft(Number(event.currentTarget.value))}
-      onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); }}
-      onPointerUp={commit} onPointerCancel={cancel}
+      onPointerDown={(event) => {
+        if (props.duration <= 0 || event.button !== 0 || pointer !== undefined) return;
+        event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
+        stopHold(); pointer = event.pointerId;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setDraft(pointerTime(event));
+      }}
+      onPointerUp={(event) => {
+        if (pointer !== event.pointerId) return;
+        setDraft(pointerTime(event)); pointer = undefined;
+        event.currentTarget.releasePointerCapture(event.pointerId); commit();
+      }}
+      onPointerCancel={cancel} onLostPointerCapture={() => { if (pointer !== undefined) cancel(); }}
       onPointerMove={(event) => {
-        const bounds = event.currentTarget.getBoundingClientRect();
-        setHover(Math.max(0, Math.min(props.duration, (event.clientX - bounds.left) / bounds.width * props.duration)));
+        if (props.duration <= 0) return;
+        if (pointer === event.pointerId) setDraft(pointerTime(event));
+        else if (pointer === undefined && event.pointerType !== 'touch') setHover(pointerTime(event));
       }} onPointerLeave={() => setHover(undefined)}
       onKeyUp={(event) => { if (event.key === heldKey) stopHold(); }}
       onKeyDown={(event) => {
+        if (props.duration <= 0 || pointer !== undefined) return;
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           event.preventDefault(); event.stopPropagation();
           if (heldKey === event.key) return;
@@ -77,7 +100,10 @@ export function Scrubber(props: { position: number; duration: number; frames?: F
         } else if (event.key === 'Home' || event.key === 'End') {
           event.preventDefault(); event.stopPropagation(); setDraft(event.key === 'Home' ? 0 : props.duration);
         }
-      }} />
+      }}>
+      <div class="timeline-track"><div class="timeline-fill" /></div>
+      <div class="timeline-thumb" />
+    </div>
     <Show when={draft() !== undefined}><small>Press Select to seek · Back to cancel</small></Show>
   </div>;
 }

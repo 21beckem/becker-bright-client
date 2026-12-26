@@ -2,6 +2,7 @@ import type { createJellyfinCore, MediaItem } from '@jellyfin-tv/core';
 import { createResource, createSignal, For, Show } from 'solid-js';
 import type { Navigator } from '../navigator';
 import { PosterGrid, restoreFocus } from './PosterGrid';
+import { Icon } from '../components/Icon';
 
 export function DetailsScreen(props: {
   jellyfin: ReturnType<typeof createJellyfinCore>; navigator: Navigator; itemId: string;
@@ -72,7 +73,10 @@ export function DetailsScreen(props: {
                 <Show when={isPlayable(loaded().item)}>
                   <For each={loaded().item.resumeSeconds > 0 ? ['Resume', 'Start over'] : ['Play']}>{(label, index) =>
                     <button data-focus-key={`play-${label}`} ref={restoreFocus(props.navigator, `play-${label}`, index() === 0)}
-                      onClick={() => play(loaded().item, label === 'Start over' ? 0 : loaded().item.resumeSeconds)}>{label}</button>
+                      onClick={() => play(loaded().item, label === 'Start over' ? 0 : loaded().item.resumeSeconds)} style="margin: 1em 1em 0 0;">
+                        <Icon name="play" />
+                        {label}
+                      </button>
                   }</For>
                 </Show>
               </div>

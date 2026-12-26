@@ -1,3 +1,4 @@
+import { Icon } from "../components/Icon";
 import type { createJellyfinCore, LibrarySort, LibraryType } from '@jellyfin-tv/core';
 import { createResource, createSignal, For, Show } from 'solid-js';
 import { Modal } from '../components/Modal';
@@ -19,8 +20,8 @@ export function CatalogGrid(props: { jellyfin: ReturnType<typeof createJellyfinC
   return <section aria-label="All titles">
     <header class="section-heading">
       <h2>All</h2>
-      <button class="secondary" data-focus-key="sort" onClick={() => setSortOpen(true)}>
-        Sort: {sorts.find((option) => option.value === sort())?.label}
+      <button class="secondary" data-focus-key="sort" aria-label={`Sort: ${sorts.find((option) => option.value === sort())?.label}`} onClick={() => setSortOpen(true)}>
+        <Icon name="sort" /> {sorts.find((option) => option.value === sort())?.label}
       </button>
     </header>
     <Show when={!items.loading} fallback={<p role="status">Loading titles…</p>}>
@@ -39,7 +40,7 @@ export function CatalogGrid(props: { jellyfin: ReturnType<typeof createJellyfinC
             else setSort(option.value);
           }}>{option.label}</button>}</For>
         </div>
-        <button class="secondary" data-modal-cancel onClick={() => setSortOpen(false)}>Cancel</button>
+        <button class="secondary" data-modal-cancel onClick={() => setSortOpen(false)}><Icon name="xmark" /> Cancel</button>
       </Modal>
     </Show>
   </section>;

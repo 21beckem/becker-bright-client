@@ -1,3 +1,4 @@
+import { Icon } from "../components/Icon";
 import type { createJellyfinCore } from '@jellyfin-tv/core';
 import { Match, Switch } from 'solid-js';
 import type { Navigator, Section } from '../navigator';
@@ -20,7 +21,7 @@ export function LibraryScreen(props: {
         <h2>About Becker Bright TV</h2>
         <p>Version 0.1.0 · A TV client for your Bright library.</p>
         <p>Connected to {props.serverName} as {props.userName}.</p>
-        <button class="secondary" data-focus-key="sign-out" onClick={props.onSignOut}>Sign out</button>
+        <button class="secondary" data-focus-key="sign-out" onClick={props.onSignOut}><Icon name="right-from-bracket" /> Sign out</button>
       </Match>
     </Switch>
   </section>;
