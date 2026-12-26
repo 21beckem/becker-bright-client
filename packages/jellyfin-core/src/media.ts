@@ -1,7 +1,7 @@
 import { createApiClient } from './apiClient';
 import { JellyfinError } from './errors';
 import { Platform } from './platform';
-import { booleanValue, listSkippingInvalidItems, numberValue, objectOf, optional, stringValue, Validated } from './validation';
+import { booleanValue, listSkippingInvalidItems, numberValue, objectOf, optional, recordOf, stringValue, Validated } from './validation';
 
 const TICKS_PER_SECOND = 10000000;
 const MAXIMUM_BITRATE = 120000000;
@@ -30,6 +30,7 @@ export interface MediaItem {
 }
 
 export interface PlaybackSession {
+  getPreviewFrames(): Promise<((seconds: number) => PreviewFrame) | undefined>;
   hasSubtitles: boolean;
   subtitlesEnabled: boolean;
   url: string;
@@ -44,6 +45,8 @@ export interface PlaybackSession {
   /** What the server is really converting. Undefined until it reports. */
   getConversionStatus(): Promise<{ isVideoOriginal: boolean; isAudioOriginal: boolean } | undefined>;
 }
+
+export interface PreviewFrame { url: string; width: number; height: number; x: number; y: number; sheetWidth: number; sheetHeight: number }
 
 const itemFields = {
   Id: stringValue,
@@ -273,6 +276,26 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
       }).catch(() => warn(`Could not report playback to ${path}`));
 
     return {
+      async getPreviewFrames() {
+        const data = await api.requestValidated({ method: 'GET', serverUrl, accessToken,
+          path: `/Items/${id}`, query: { userId, Fields: 'Trickplay' } }, objectOf({
+          Trickplay: optional(recordOf(recordOf(objectOf({ Width: numberValue, Height: numberValue,
+            TileWidth: numberValue, TileHeight: numberValue, ThumbnailCount: numberValue, Interval: numberValue })))),
+        }));
+        const sizes = Object.values(data.Trickplay?.[source.Id] ?? {}).filter((size) =>
+          [size.Width, size.Height, size.TileWidth, size.TileHeight, size.ThumbnailCount, size.Interval].every((value) => value > 0));
+        const size = sizes.sort((a, b) => a.Width - b.Width)[0];
+        if (!size) return undefined;
+        return (seconds: number): PreviewFrame => {
+          const frame = Math.min(size.ThumbnailCount - 1, Math.max(0, Math.floor(seconds * 1000 / size.Interval)));
+          const perSheet = size.TileWidth * size.TileHeight;
+          const cell = frame % perSheet;
+          return { url: `${serverUrl}/Videos/${id}/Trickplay/${size.Width}/${Math.floor(frame / perSheet)}.jpg?mediaSourceId=${encodeURIComponent(source.Id)}&${keyParameter}`,
+            width: size.Width, height: size.Height, x: (cell % size.TileWidth) * size.Width,
+            y: Math.floor(cell / size.TileWidth) * size.Height,
+            sheetWidth: size.TileWidth * size.Width, sheetHeight: size.TileHeight * size.Height };
+        };
+      },
       hasSubtitles: subtitleStreams.length > 0 || burnSubtitles,
       subtitlesEnabled: burnSubtitles,
       url,

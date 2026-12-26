@@ -3,6 +3,7 @@ import Hls from 'hls.js';
 import { createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { config } from '../config';
 import { readStored, writeStored } from '../platform/browserPlatform';
+import { Scrubber } from './Scrubber';
 
 const PROGRESS_INTERVAL_MILLISECONDS = 10000;
 const SUBTITLE_PREFERENCE_KEY = 'jellyfin-subtitles-enabled';
@@ -22,6 +23,8 @@ export function PlayerScreen(props: {
   const [isPaused, setIsPaused] = createSignal(false);
   const [isBuffering, setIsBuffering] = createSignal(true);
   let hasStarted = false;
+  const [isScrubbing, setIsScrubbing] = createSignal(false);
+  const [previewFrames, setPreviewFrames] = createSignal<Awaited<ReturnType<PlaybackSession['getPreviewFrames']>>>();
   const [subtitlesEnabled, setSubtitlesEnabled] = createSignal(readStored(SUBTITLE_PREFERENCE_KEY) === 'true');
   const [hasSubtitles, setHasSubtitles] = createSignal(false);
   const [isChangingSubtitles, setIsChangingSubtitles] = createSignal(false);
@@ -33,11 +36,18 @@ export function PlayerScreen(props: {
   let playButton: HTMLButtonElement | undefined;
 
   /** Hides the controls after the timeout, unless the video is paused. */
+  function closeOverlay(): void {
+    // A removed/hidden timeline must never receive the next remote key.
+    video.focus({ preventScroll: true });
+    setIsScrubbing(false);
+    setIsOverlayOpen(false);
+  }
+
   function restartOverlayTimer(): void {
     window.clearTimeout(overlayTimer);
-    if (!hasStarted || isBuffering() || video.paused) return;
+    if (!hasStarted || isBuffering() || video.paused || isScrubbing()) return;
     overlayTimer = window.setTimeout(() => {
-      if (!video.paused && !isBuffering()) setIsOverlayOpen(false);
+      if (!video.paused && !isBuffering() && !isScrubbing()) closeOverlay();
     }, config.playerOverlayTimeoutMilliseconds);
   }
 
@@ -99,6 +109,10 @@ export function PlayerScreen(props: {
       });
       if (isClosed) return void prepared.stop(lastPositionSeconds);
       playback = prepared;
+      setPreviewFrames(undefined);
+      void prepared.getPreviewFrames().then((frames) => {
+        if (!isClosed && playback === prepared) setPreviewFrames(() => frames);
+      }).catch(() => {});
       setHasSubtitles(prepared.hasSubtitles);
       setStatus(prepared.method === 'directPlay' ? 'Direct play' : 'Converted by server');
       if (prepared.method === 'serverConverted') window.setTimeout(() => void showConversion(prepared), 5000);
@@ -209,7 +223,7 @@ export function PlayerScreen(props: {
 
   return (
     <div class="player" classList={{ 'overlay-open': isOverlayOpen() }} onMouseMove={openOverlay}>
-      <video ref={video} onError={handleVideoError} onEnded={() => props.onClose()}
+      <video ref={video} tabIndex={-1} onError={handleVideoError} onEnded={() => props.onClose()}
         onLoadStart={buffering} onWaiting={buffering} onSeeking={buffering}
         onStalled={() => { if (video.readyState < 3) buffering(); }}
         onCanPlay={() => { if (video.paused) setIsBuffering(false); }}
@@ -231,10 +245,13 @@ export function PlayerScreen(props: {
           <span>{props.movie.title}: {status()}</span>
         </header>
         <footer>
-          <progress max={duration() || 1} value={position()} />
+          <Scrubber position={position()} duration={duration()} frames={previewFrames()}
+            onActive={(active) => { setIsScrubbing(active); restartOverlayTimer(); }}
+            onCommit={(seconds) => { video.currentTime = seconds; lastPositionSeconds = seconds; setPosition(seconds); reportProgress(); }} />
           <p>{formatTime(position())} / {formatTime(duration())}</p>
+          <div class="playback-actions" data-focus-row>
           <button class="secondary" onClick={() => seek(-1)}>« {config.seekSeconds}s</button>
-          <button ref={playButton} onClick={() => (video.paused ? resume() : pause())}>
+          <button ref={playButton} data-default-focus onClick={() => (video.paused ? resume() : pause())}>
             {isPaused() ? 'Play' : 'Pause'}
           </button>
           <button class="secondary" onClick={() => seek(1)}>{config.seekSeconds}s »</button>
@@ -242,6 +259,7 @@ export function PlayerScreen(props: {
             onClick={() => void toggleSubtitles()}>
             Subtitles: {subtitlesEnabled() ? 'On' : 'Off'}{!hasSubtitles() ? ' (unavailable)' : ''}
           </button>
+          </div>
         </footer>
       </Show>
     </div>

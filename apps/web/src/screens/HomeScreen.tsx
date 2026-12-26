@@ -22,7 +22,7 @@ function HomeRow(props: { title: string; load(): Promise<MediaItem[]>; navigator
 export function HomeScreen(props: { jellyfin: ReturnType<typeof createJellyfinCore>; navigator: Navigator }) {
   return <>
     <HomeRow title="Continue watching" load={props.jellyfin.library.listContinueWatching} navigator={props.navigator} prefix="resume-" resume />
-    <HomeRow title="Suggested" load={props.jellyfin.library.listSuggested} navigator={props.navigator} prefix="suggested-" />
+    {/* <HomeRow title="Suggested" load={props.jellyfin.library.listSuggested} navigator={props.navigator} prefix="suggested-" /> */}
     <CatalogGrid {...props} type="all" />
   </>;
 }

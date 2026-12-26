@@ -27,7 +27,19 @@ The TV layout uses a floating navigation rail, shared media grids, and CSS varia
 rows with the full movie/show/video catalog. Genre sorting uses the first genre, then title.
 Selecting an episode plays it directly; Back restores focus to that episode on the single show page.
 
+Focus scrolling centers items inside each scrollable container and reveals its full edge at the
+first/last row or item. The player timeline supports mouse/touch seeking and remote scrubbing:
+Left/Right stages a 30-second change, holding accelerates, Select applies, and Back cancels.
+Tune `scrubStepSeconds`, `scrubRepeatMilliseconds`, `scrubAccelerationMilliseconds`, and
+`scrubMaxMultiplier` in `apps/web/src/config.ts`. Previews use the smallest available Jellyfin
+trickplay thumbnails. Enable trickplay generation on the server for titles without previews;
+seeking remains available without them.
+
 `npm test` runs the core tests and browser regression tests with mocked Jellyfin responses and
 media events. Browser tests use installed Edge on Windows; on other systems install Chromium
 with `npx playwright install chromium`. Set `PLAYWRIGHT_CHANNEL` to override the browser channel.
 Actual decoding, server conversion, and closing a packaged TV window still need device testing.
+
+Set `hidePosterTitles: true` in `apps/web/src/config.ts` to hide visible poster labels,
+including episode series names and missing-art text. Screen-reader names remain available.
+Cursor movement and arrow keys share the same focus highlight.

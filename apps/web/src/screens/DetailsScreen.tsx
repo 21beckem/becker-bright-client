@@ -41,13 +41,17 @@ export function DetailsScreen(props: {
       <Show when={details()} fallback={<p role="status">Loading…</p>}>{(loaded) =>
         <>
           <div class="title-summary">
-            <button class="secondary" data-focus-key="details-back" onClick={props.navigator.back}>Back</button>
+            {/* <button class="secondary" data-focus-key="details-back" onClick={props.navigator.back}>Back</button> */}
             <div class="details">
               <Show when={loaded().item.imageUrl}><img src={loaded().item.imageUrl} alt="" /></Show>
               <div>
                 <h1>{loaded().item.title}</h1>
-                <p>{facts(loaded().item)}</p>
-                <Show when={selectedEpisode()} fallback={<p class="overview">{loaded().item.overview}</p>}>{(episode) =>
+                <Show when={selectedEpisode()} fallback={
+                  <>
+                    <p>{facts(loaded().item)}</p>
+                    <p class="overview">{loaded().item.overview}</p>
+                  </>
+                }>{(episode) =>
                   <>
                     <h2 class="episode-heading">S{episode().seasonNumber ?? 0} · E{episode().episodeNumber ?? 0}: {episode().title}</h2>
                     <p>{facts(episode())}</p>

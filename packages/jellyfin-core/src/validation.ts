@@ -26,6 +26,15 @@ function isRecord(input: unknown): input is Record<string, unknown> {
   return typeof input === 'object' && input !== null && !Array.isArray(input);
 }
 
+export function recordOf<Value>(validator: Validator<Value>): Validator<Record<string, Value>> {
+  return (input, path) => {
+    if (!isRecord(input)) return fail(path, 'an object');
+    const result: Record<string, Value> = {};
+    for (const [key, value] of Object.entries(input)) result[key] = validator(value, `${path}.${key}`);
+    return result;
+  };
+}
+
 /** Validates the listed fields and drops all others. */
 export function objectOf<Shape extends Record<string, Validator<unknown>>>(
   shape: Shape,

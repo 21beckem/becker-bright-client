@@ -18,11 +18,14 @@ async function signIn(page: Page, options: { largeLibrary?: boolean; convertedPl
   });
   await page.route('https://media.test/**', async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname.includes('/Trickplay/')) return route.fulfill({ contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#456"/></svg>' });
     if (url.pathname.includes('/Images/')) return route.fulfill({ contentType: 'image/svg+xml',
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#315646"/></svg>' });
     let body: unknown = {};
     if (url.pathname === '/Users/Me') body = { Id: 'u', Name: 'Viewer' };
-    else if (url.pathname === '/Users/u/Items/Resume') body = { Items: [{ ...movie, UserData: { PlaybackPositionTicks: 100000000 } }, episode('a', 1, 1)] };
+    else if (url.pathname === '/Users/u/Items/Resume') body = { Items: [{ ...movie, UserData: { PlaybackPositionTicks: 100000000 } }, episode('a', 1, 1),
+      ...(options.largeLibrary ? Array.from({ length: 12 }, (_, index) => ({ ...movie, Id: `resume${index}` })) : [])] };
     else if (url.pathname === '/Items/Resume') return route.fulfill({ status: 404 });
     else if (url.pathname === '/Items/Suggestions') body = { Items: [movie, show,
       ...(options.largeLibrary ? Array.from({ length: 12 }, (_, index) => ({ ...movie, Id: `suggestion${index}` })) : [])] };
@@ -35,7 +38,9 @@ async function signIn(page: Page, options: { largeLibrary?: boolean; convertedPl
       if (url.searchParams.get('SortOrder') === 'Descending') items.reverse();
       body = { Items: items, TotalRecordCount: items.length };
     } else if (url.pathname === '/Items/s') body = show;
-    else if (url.pathname === '/Items/m') body = movie;
+    else if (url.pathname === '/Items/m') body = { ...movie, Trickplay: { source: { '160': {
+      Width: 160, Height: 90, TileWidth: 2, TileHeight: 2, ThumbnailCount: 1000, Interval: 10000,
+    } } } };
     else if (url.pathname === '/Shows/s/Seasons') body = { Items: [1, 2].map((number) => ({ Id: `season${number}`, Name: `Season ${number}`, Type: 'Season' })) };
     else if (url.pathname === '/Shows/s/Episodes') body = { Items: url.searchParams.get('seasonId') === 'season1'
       ? [episode('a', 1, 1), episode('b', 1, 2)] : [episode('c', 2, 1)] };
@@ -227,14 +232,14 @@ test('vertical arrows follow the Home sections and hidden scrollbars still allow
     await first.focus();
     await first.scrollIntoViewIfNeeded();
     await page.keyboard.press('ArrowUp');
-    await expect(page.locator('[data-focus-key="suggested-m"]')).toBeFocused();
+    await expect(page.locator('[data-focus-key="resume-m"]')).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await expect(page.locator('[data-focus-key="resume-m"]')).toBeFocused();
-    await page.locator('[data-focus-key="suggested-m"]').focus();
+    await page.locator('[data-focus-key="resume-m"]').focus();
     await page.keyboard.press('ArrowDown');
     await expect(first).toBeFocused();
   }
-  const row = page.getByRole('region', { name: 'Suggested', exact: true }).locator('.media-row');
+  const row = page.getByRole('region', { name: 'Continue watching', exact: true }).locator('.media-row');
   await expect.poll(() => row.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   await row.locator('button').last().focus();
   await row.locator('button').last().scrollIntoViewIfNeeded();
@@ -310,3 +315,128 @@ test('loading keeps initial controls visible and buffering is shown with control
   await expect(page.locator('.player header')).toHaveCount(0);
 });
 
+
+test('focus scrolling centers row items and exposes the Home heading and row ends', async ({ page }) => {
+  await signIn(page, { largeLibrary: true });
+  await page.locator('[data-focus-key="all-movie23"]').focus();
+  await page.locator('[data-focus-key="all-movie23"]').scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await page.locator('[data-focus-key="resume-m"]').focus();
+  await page.keyboard.press('ArrowUp');
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeInViewport();
+  await page.locator('[data-focus-key="resume-m"]').focus();
+  const row = page.getByRole('region', { name: 'Continue watching', exact: true }).locator('.media-row');
+  for (let index = 0; index < 6; index++) await page.keyboard.press('ArrowRight');
+  const offset = await row.evaluate((element) => {
+    const focused = document.activeElement!.getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    return Math.abs(focused.left + focused.width / 2 - bounds.left - bounds.width / 2);
+  });
+  expect(offset).toBeLessThan(2);
+  for (let index = 0; index < 16; index++) await page.keyboard.press('ArrowRight');
+  expect(await row.evaluate((element) => Math.abs(element.scrollWidth - element.clientWidth - element.scrollLeft))).toBeLessThan(2);
+});
+
+test('remote scrubbing previews without seeking, accelerates on hold, and commits with Select', async ({ page }) => {
+  await signIn(page);
+  await page.locator('[data-focus-key="resume-m"]').click();
+  await page.locator('video').evaluate((video: HTMLVideoElement) => {
+    Object.defineProperty(video, 'duration', { value: 10000, configurable: true });
+    video.currentTime = 100;
+    video.dispatchEvent(new Event('durationchange'));
+    video.dispatchEvent(new Event('timeupdate'));
+    video.dispatchEvent(new Event('playing'));
+  });
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  const slider = page.getByRole('slider', { name: 'Playback position' });
+  await slider.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveValue('130');
+  expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBe(100);
+  await expect(page.getByAltText('Seek preview')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(slider).toHaveValue('100');
+  await expect(page.locator('.player')).toBeVisible();
+  await page.keyboard.down('ArrowRight');
+  await page.clock.runFor(3200);
+  await page.keyboard.up('ArrowRight');
+  expect(Number(await slider.inputValue())).toBeGreaterThan(100 + 17 * 30);
+  expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBe(100);
+  const target = Number(await slider.inputValue());
+  await page.keyboard.press('Enter');
+  expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBe(target);
+  const bounds = (await slider.boundingBox())!;
+  await page.mouse.click(bounds.x + bounds.width * .75, bounds.y + bounds.height / 2);
+  expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(7300);
+});
+
+test('player action row defaults to Play/Pause and hidden controls cannot scrub', async ({ page }) => {
+  await signIn(page);
+  await page.locator('[data-focus-key="resume-m"]').click();
+  await page.locator('video').evaluate((video: HTMLVideoElement) => {
+    Object.defineProperty(video, 'duration', { value: 1000, configurable: true });
+    video.currentTime = 100;
+    video.dispatchEvent(new Event('durationchange'));
+    video.dispatchEvent(new Event('timeupdate'));
+    video.dispatchEvent(new Event('playing'));
+  });
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  const slider = page.getByRole('slider', { name: 'Playback position' });
+  const play = page.locator('[data-default-focus]');
+  for (let index = 0; index < 2; index++) {
+    await page.getByRole('button', { name: 'Subtitles: Off', exact: true }).focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(slider).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(play).toBeFocused();
+  }
+  await slider.focus();
+  await page.clock.runFor(4001);
+  await expect(page.locator('.player header')).toHaveCount(0);
+  await expect(page.locator('video')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  expect(await page.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime)).toBe(105);
+  await page.keyboard.press('ArrowUp');
+  await page.clock.runFor(1);
+  await expect(play).toBeFocused();
+});
+
+test('cursor shares focus and menu entry defaults to the active section', async ({ page }) => {
+  await signIn(page);
+  await page.locator('[data-focus-key="all-m"]').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('[data-focus-key="nav-home"]')).toBeFocused();
+  await page.getByRole('button', { name: 'Shows', exact: true }).click();
+  await expect(page.locator('[data-focus-key="all-s"]')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('[data-focus-key="nav-shows"]')).toBeFocused();
+  await page.getByRole('button', { name: 'Shows', exact: true }).click();
+  await page.locator('[data-focus-key="all-s"]').click();
+  const episode = page.locator('[data-focus-key="episode-b"]');
+  await episode.hover();
+  await expect(episode).toBeFocused();
+  await expect(page.getByText('Overview of b.', { exact: true })).toBeVisible();
+  expect(await episode.evaluate((element) => getComputedStyle(element).filter)).toBe('none');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('[data-focus-key="episode-a"]')).toBeFocused();
+  await expect(page.getByText('Overview of a.', { exact: true })).toBeVisible();
+});
+
+test('hidePosterTitles removes visible labels but preserves accessible names', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.evaluate(async () => {
+    const { config } = await import('/src/config.ts');
+    config.hidePosterTitles = true;
+  });
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  const episode = page.locator('[data-focus-key="resume-a"]');
+  await expect(episode).toBeVisible();
+  await expect(episode).toHaveText('');
+  await expect(episode).toHaveAccessibleName('Green show: Episode a');
+  await expect(page.locator('[data-focus-key="all-m"]')).toHaveText('');
+  await expect(page.locator('[data-focus-key="all-m"]')).toHaveAccessibleName('Blue movie');
+});

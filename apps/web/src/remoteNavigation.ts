@@ -1,5 +1,16 @@
+import { focusAndScroll } from './focusScroll';
 /** Moves focus to the nearest control in the direction of the pressed arrow. */
 export function enableRemoteNavigation(): void {
+  // Pointer movement and remote navigation share the browser's single focus state.
+  document.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'touch' || (event.movementX === 0 && event.movementY === 0)) return;
+    const control = (event.target as Element | null)?.closest<HTMLElement>('button:not(:disabled), input:not(:disabled)');
+    if (!control || control === document.activeElement || control.closest('[hidden], [inert]')) return;
+    const dialog = document.querySelector('[role="dialog"]');
+    if (dialog && !dialog.contains(control)) return;
+    // Do not scroll a moving pointer's target out from underneath it.
+    control.focus({ preventScroll: true });
+  });
   window.addEventListener('keydown', (event) => {
     const direction = ({ ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] } as
       Record<string, [number, number]>)[event.key];
@@ -7,6 +18,7 @@ export function enableRemoteNavigation(): void {
     if (event.defaultPrevented || !direction || document.querySelector('.player:not(.overlay-open)')) return;
     const [x, y] = direction;
     const focused = document.activeElement;
+    if (focused?.matches('input[type="range"]') && x !== 0) return;
     // In a text box, left and right still move the cursor.
     if (x !== 0 && focused instanceof HTMLInputElement && (x > 0 || focused.selectionStart !== 0)) return;
     const scope = document.querySelector('[role="dialog"]') ?? document;
@@ -24,6 +36,10 @@ export function enableRemoteNavigation(): void {
       const bounds = control.getBoundingClientRect();
       return bounds.right <= from.left + 1 && bounds.top < from.bottom && bounds.bottom > from.top;
     });
+    if (x < 0 && !inSidebar && !hasContentToLeft) {
+      const activeSection = controls.find((control) => control.matches('.sidebar [aria-current="page"]'));
+      if (activeSection) { focusAndScroll(activeSection); return; }
+    }
     let best: HTMLElement | undefined;
     let bestScore = Infinity;
     let bestIsAligned = false;
@@ -49,7 +65,11 @@ export function enableRemoteNavigation(): void {
         best = control; bestScore = score; bestIsAligned = isAligned;
       }
     }
-    best?.focus();
-    best?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const row = best?.closest('[data-focus-row]');
+    if (y !== 0 && row && row !== focused.closest('[data-focus-row]')) {
+      best = row.querySelector<HTMLElement>('[data-default-focus]') ?? best;
+    }
+    if (best) focusAndScroll(best);
+    else focusAndScroll(focused as HTMLElement);
   });
 }

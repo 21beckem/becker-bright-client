@@ -161,6 +161,23 @@ test('catalog reads every server page, requests mixed types, and passes release 
   assert.match(requests[0]!.searchParams.get('IncludeItemTypes')!, /Movie,Series/);
 });
 
+test('seek previews use the smallest trickplay size and crop the correct sheet and frame', async () => {
+  const dimensions = { Width: 160, Height: 90, TileWidth: 2, TileHeight: 2, ThumbnailCount: 9, Interval: 10000 };
+  const core = createJellyfinCore(fakePlatform({ ...goodServer,
+    '/Items/1/PlaybackInfo': { body: { PlaySessionId: 'p', MediaSources: [{ Id: 'source', SupportsDirectPlay: true }] } },
+    '/Items/1': { body: { Trickplay: { source: { '160': dimensions, '320': { ...dimensions, Width: 320, Height: 180 } } } } },
+  }));
+  await core.connectToServer('media.test');
+  await (await core.startQuickConnect()).approval;
+  const frames = await (await core.playback.prepare('1')).getPreviewFrames();
+  assert.ok(frames);
+  const frame = frames(65);
+  assert.match(frame.url, /Trickplay\/160\/1.jpg\?mediaSourceId=source&ApiKey=t/);
+  assert.deepEqual([frame.width, frame.height, frame.x, frame.y, frame.sheetWidth, frame.sheetHeight], [160, 90, 0, 90, 320, 180]);
+  assert.equal(frames(-1).x, 0);
+  assert.match(frames(1000).url, /Trickplay\/160\/2.jpg/);
+});
+
 test('genre sorts the full catalog locally, with unknown genres last', async () => {
   const core = createJellyfinCore(fakePlatform({ ...goodServer, '/Items': { body: { Items: [
     { Id: '1', Name: 'Unknown', Type: 'Movie' },

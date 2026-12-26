@@ -4,6 +4,7 @@ import { createBrowserPlatform } from './platform/browserPlatform';
 import { config } from './config';
 import { createNavigator, Section } from './navigator';
 import { ConfirmModal } from './components/Modal';
+import { focusAndScroll } from './focusScroll';
 import { DetailsScreen } from './screens/DetailsScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { PlayerScreen } from './screens/PlayerScreen';
@@ -101,6 +102,8 @@ export function App() {
     function focusScreen() {
       const content = document.querySelector('.screen-content');
       if (!content || document.querySelector('[role="dialog"]')) return;
+      // An arriving resource must not replace focus the viewer has already moved.
+      if (content.contains(document.activeElement)) { observer.disconnect(); return; }
       const controls = Array.from(content.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)'));
       const restored = controls.find((control) => control.dataset.focusKey === remembered);
       if (!restored && content.querySelector('[role="status"]')) return;
@@ -108,8 +111,7 @@ export function App() {
         ? content.querySelector<HTMLElement>('.keyboard button') : content.querySelector<HTMLElement>('.poster')) ?? controls[0];
       if (!target) return;
       observer.disconnect();
-      target.focus();
-      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      focusAndScroll(target);
     }
     observer.observe(document.body, { childList: true, subtree: true });
     const timer = window.setTimeout(focusScreen);
@@ -133,8 +135,7 @@ export function App() {
         </Show>
         <Switch>
           <Match when={screenOfType('server') || !server()}>
-            <ServerScreen initialAddress={server()?.url ?? ''} isBusy={isBusy()} onConnect={connect}
-              onBack={server() ? navigator.back : undefined} />
+            <ServerScreen initialAddress={server()?.url ?? ''} isBusy={isBusy()} onConnect={connect} />
           </Match>
           <Match when={session().status === 'signedIn' && screenOfType('player')} keyed>
             {(screen) => <PlayerScreen jellyfin={jellyfin} movie={screen} onClose={navigator.back} />}
