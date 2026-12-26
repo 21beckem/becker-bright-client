@@ -1,51 +1,78 @@
-import { createSignal } from 'solid-js';
+import { createSignal, onCleanup } from 'solid-js';
+import type { LibrarySort } from '@jellyfin-tv/core';
 
+export type Section = 'search' | 'home' | 'movies' | 'shows' | 'settings';
 export type Screen =
-  | { name: 'library' }
+  | { name: 'library'; section: Section }
   | { name: 'server' }
   | { name: 'details'; itemId: string }
   | { name: 'player'; id: string; title: string; resumeSeconds: number };
-
 interface Entry { screen: Screen; focusKey?: string }
+const home = (): Entry => ({ screen: { name: 'library', section: 'home' } });
+export const isBackKey = (event: KeyboardEvent) => event.keyCode === 461 || event.key === 'Escape'
+  || (event.key === 'Backspace' && !(document.activeElement instanceof HTMLInputElement));
 
-/** Keeps one browser history entry per screen, so the remote's Back button stays in the app. */
+/** One history guard keeps browser Back and TV Back on the same confirmation path. */
 export function createNavigator() {
-  const [entries, setEntries] = createSignal<Entry[]>([{ screen: { name: 'library' } }]);
-  let libraryState = { isShowingShows: false, searchText: '' };
-  history.replaceState({ depth: 0 }, '');
-
-  window.addEventListener('popstate', (event) => {
-    const depth: number = event.state?.depth ?? 0;
-    setEntries((current) => current.slice(0, depth + 1));
-  });
-  // Packaged LG apps send a key instead of using browser history.
-  window.addEventListener('keydown', (event) => {
-    const isTyping = document.activeElement instanceof HTMLInputElement;
-    if (event.keyCode === 461 || event.key === 'Escape' || (event.key === 'Backspace' && !isTyping)) {
-      if (entries().length === 1) return;
-      event.preventDefault();
-      history.back();
-    }
-  });
-
+  const [entries, setEntries] = createSignal<Entry[]>([home()]);
+  const libraryState = { searchText: '', sorts: { home: 'title', movies: 'title', shows: 'title' } as Record<string, LibrarySort> };
+  let onExit = () => {};
+  let isExiting = false;
+  if (!history.state?.tvGuard) {
+    history.replaceState({ tvBase: true }, '');
+    history.pushState({ tvGuard: true }, '');
+  }
   const top = () => entries()[entries().length - 1]!;
-
+  const remember = () => ({ ...top(), focusKey: (document.activeElement as HTMLElement | null)?.dataset.focusKey });
+  function back(): void {
+    const modalBack = new Event('app-back', { cancelable: true });
+    if (!window.dispatchEvent(modalBack)) return;
+    if (entries().length > 1) setEntries((current) => current.slice(0, -1));
+    else onExit();
+  }
+  function handlePop(): void {
+    if (isExiting) return;
+    history.pushState({ tvGuard: true }, '');
+    back();
+  }
+  function handleKey(event: KeyboardEvent): void {
+    if (!isBackKey(event) || document.querySelector('[role="dialog"]')) return;
+    event.preventDefault();
+    back();
+  }
+  window.addEventListener('popstate', handlePop);
+  window.addEventListener('keydown', handleKey);
+  onCleanup(() => {
+    window.removeEventListener('popstate', handlePop);
+    window.removeEventListener('keydown', handleKey);
+  });
   return {
     current: () => top().screen,
+    section: (): Section => {
+      const entry = [...entries()].reverse().find((entry) => entry.screen.name === 'library');
+      return entry?.screen.name === 'library' ? entry.screen.section : 'home';
+    },
     rememberedFocusKey: () => top().focusKey,
     libraryState,
-    push(screen: Screen): void {
-      const focusKey = (document.activeElement as HTMLElement | null)?.dataset.focusKey;
-      const previous = entries().slice(0, -1).concat({ ...top(), focusKey });
-      history.pushState({ depth: previous.length }, '');
-      setEntries(previous.concat({ screen }));
+    setExitHandler: (handler: () => void) => { onExit = handler; },
+    push(screen: Screen): void { setEntries((current) => [...current.slice(0, -1), remember(), { screen }]); },
+    selectSection(section: Section): void {
+      const root = entries().length === 1 ? remember() : entries()[0]!;
+      setEntries(section === 'home' ? [{ ...root, focusKey: undefined }] : [root, { screen: { name: 'library', section } }]);
     },
-    back: () => history.back(),
+    back,
     reset(): void {
-      const depth = entries().length - 1;
-      if (depth > 0) history.go(-depth);
-      libraryState.isShowingShows = false;
       libraryState.searchText = '';
+      libraryState.sorts = { home: 'title', movies: 'title', shows: 'title' };
+      setEntries([home()]);
+    },
+    exit(): void {
+      isExiting = true;
+      // Packaged TV apps close their window; browser tabs return to the previous site.
+      window.close();
+      history.go(-2);
+      // If a normal browser refuses to close, keep Back interception active.
+      window.setTimeout(() => { isExiting = false; }, 500);
     },
   };
 }

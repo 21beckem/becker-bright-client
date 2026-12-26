@@ -9,11 +9,14 @@ const MAXIMUM_BITRATE = 120000000;
 export interface SignedInContext { serverUrl: string; accessToken: string; userId: string }
 /** portrait: tall posters. thumb: landscape thumbnails. */
 export type ImageStyle = 'portrait' | 'thumb';
+export type LibrarySort = 'title' | 'titleDescending' | 'releaseDate' | 'dateAdded' | 'genre';
+export type LibraryType = 'all' | 'movies' | 'shows';
 
 export interface MediaItem {
   id: string;
   type: string;
   title: string;
+  seriesTitle?: string;
   year?: number;
   overview?: string;
   runtimeMinutes?: number;
@@ -27,6 +30,8 @@ export interface MediaItem {
 }
 
 export interface PlaybackSession {
+  hasSubtitles: boolean;
+  subtitlesEnabled: boolean;
   url: string;
   delivery: 'file' | 'hls';
   method: 'directPlay' | 'serverConverted';
@@ -57,6 +62,7 @@ const itemFields = {
   ParentBackdropImageTags: optional(listSkippingInvalidItems(stringValue, () => undefined)),
   UserData: optional(objectOf({ PlaybackPositionTicks: optional(numberValue) })),
   SeriesId: optional(stringValue),
+  SeriesName: optional(stringValue),
   ParentIndexNumber: optional(numberValue),
   IndexNumber: optional(numberValue),
 };
@@ -66,6 +72,9 @@ const mediaSource = objectOf({
   Id: stringValue,
   SupportsDirectPlay: booleanValue,
   TranscodingUrl: optional(stringValue),
+  MediaStreams: optional(listSkippingInvalidItems(objectOf({
+    Type: stringValue, Index: numberValue, IsDefault: optional(booleanValue),
+  }), () => undefined)),
 });
 
 export function createMediaServices(platform: Platform, requireSignedIn: () => SignedInContext, imageStyle: ImageStyle) {
@@ -95,6 +104,7 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
       id: item.Id,
       type: item.Type,
       title: item.Name,
+      seriesTitle: item.SeriesName,
       year: item.ProductionYear,
       overview: item.Overview,
       runtimeMinutes: item.RunTimeTicks ? Math.round(item.RunTimeTicks / TICKS_PER_SECOND / 60) : undefined,
@@ -108,30 +118,56 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
     };
   }
 
-  async function listItems(path: string, parameters: Record<string, string>): Promise<MediaItem[]> {
+  async function listPage(path: string, parameters: Record<string, string>) {
     await pendingStopReport;
     const { serverUrl, accessToken, userId } = requireSignedIn();
     const result = await api.requestValidated(
       { method: 'GET', serverUrl, path, query: { userId, ...parameters }, accessToken },
-      objectOf({ Items: listSkippingInvalidItems(baseItem, warn) }),
+      objectOf({ Items: listSkippingInvalidItems(baseItem, warn), TotalRecordCount: optional(numberValue) }),
     );
-    return result.Items.map((item) => toMediaItem(serverUrl, item));
+    return { items: result.Items.map((item) => toMediaItem(serverUrl, item)), total: result.TotalRecordCount };
   }
 
-  function listByType(itemType: 'Movie' | 'Series', searchText: string) {
+  async function listItems(path: string, parameters: Record<string, string>): Promise<MediaItem[]> {
+    return (await listPage(path, parameters)).items;
+  }
+
+  async function listCatalog(options: { type?: LibraryType; searchText?: string; sort?: LibrarySort } = {}) {
+    const { type = 'all', searchText = '', sort = 'title' } = options;
     const parameters: Record<string, string> = {
-      IncludeItemTypes: itemType, Recursive: 'true', SortBy: 'SortName', Limit: '100',
+      IncludeItemTypes: type === 'movies' ? 'Movie' : type === 'shows' ? 'Series' : 'Movie,Series,MusicVideo,Video',
+      Recursive: 'true', SortBy: sort === 'releaseDate' ? 'PremiereDate,SortName'
+        : sort === 'dateAdded' ? 'DateCreated,SortName' : 'SortName',
+      SortOrder: ['releaseDate', 'dateAdded', 'titleDescending'].includes(sort) ? 'Descending' : 'Ascending',
+      Fields: 'Overview,Genres', EnableUserData: 'true', EnableTotalRecordCount: 'true', Limit: '200',
     };
-    if (searchText) parameters.SearchTerm = searchText;
-    return listItems('/Items', parameters);
+    if (searchText) {
+      parameters.SearchTerm = searchText;
+      if (type === 'all') parameters.IncludeItemTypes += ',Episode';
+    }
+    const items: MediaItem[] = [];
+    // Fetch every page: the All grid must not silently stop at the first 100 titles.
+    for (let start = 0; ; start += 200) {
+      const page = await listPage('/Items', { ...parameters, StartIndex: String(start) });
+      items.push(...page.items);
+      if ((page.total !== undefined && start + 200 >= page.total) || (page.total === undefined && page.items.length < 200)) break;
+    }
+    if (sort === 'genre') items.sort((a, b) => (a.genres[0] ?? '\uffff').localeCompare(b.genres[0] ?? '\uffff') || a.title.localeCompare(b.title));
+    return items;
   }
 
   const library = {
-    listMovies: (searchText = '') => listByType('Movie', searchText),
-    listShows: (searchText = '') => listByType('Series', searchText),
-    listSeasons: (seriesId: string) => listItems(`/Shows/${encodeURIComponent(seriesId)}/Seasons`, {}),
+    listCatalog,
+    listMovies: (searchText = '') => listCatalog({ type: 'movies', searchText }),
+    listShows: (searchText = '') => listCatalog({ type: 'shows', searchText }),
+    // The user-specific route also works on servers predating the newer resume routes.
+    listContinueWatching: () => listItems(`/Users/${encodeURIComponent(requireSignedIn().userId)}/Items/Resume`, {
+      IncludeItemTypes: 'Movie,Episode,MusicVideo,Video', MediaTypes: 'Video', Limit: '24', Fields: 'Overview,Genres',
+    }),
+    listSuggested: () => listItems('/Items/Suggestions', { type: 'Movie,Series,MusicVideo,Video', Limit: '24' }),
+    listSeasons: (seriesId: string) => listItems(`/Shows/${encodeURIComponent(seriesId)}/Seasons`, { SortBy: 'IndexNumber', SortOrder: 'Ascending' }),
     listEpisodes: (seriesId: string, seasonId: string) =>
-      listItems(`/Shows/${encodeURIComponent(seriesId)}/Episodes`, { seasonId, fields: 'Overview' }),
+      listItems(`/Shows/${encodeURIComponent(seriesId)}/Episodes`, { seasonId, fields: 'Overview,Genres', SortBy: 'IndexNumber', SortOrder: 'Ascending' }),
     async getItemDetails(itemId: string): Promise<MediaItem> {
       await pendingStopReport;
       const { serverUrl, accessToken, userId } = requireSignedIn();
@@ -165,10 +201,13 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
 
   async function prepare(
     itemId: string,
-    options: { startSeconds?: number; allowDirectPlay?: boolean } = {},
+    options: { startSeconds?: number; allowDirectPlay?: boolean; subtitlesEnabled?: boolean; subtitleStreamIndex?: number; mediaSourceId?: string } = {},
   ): Promise<PlaybackSession> {
     const { serverUrl, accessToken, userId } = requireSignedIn();
     const { startSeconds = 0, allowDirectPlay = true } = options;
+    const subtitleStreamIndex = options.subtitlesEnabled && options.subtitleStreamIndex !== undefined && options.subtitleStreamIndex >= 0
+      ? options.subtitleStreamIndex : undefined;
+    const burnSubtitles = subtitleStreamIndex !== undefined;
     const id = encodeURIComponent(itemId);
     const info = await api.requestValidated(
       {
@@ -177,12 +216,14 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
           UserId: userId,
           StartTimeTicks: Math.floor(startSeconds * TICKS_PER_SECOND),
           MaxStreamingBitrate: MAXIMUM_BITRATE,
-          EnableDirectPlay: allowDirectPlay,
-          EnableDirectStream: true,
+          EnableDirectPlay: allowDirectPlay && !burnSubtitles,
+          EnableDirectStream: !burnSubtitles,
           EnableTranscoding: true,
-          AllowVideoStreamCopy: true,
+          AllowVideoStreamCopy: !burnSubtitles,
           AllowAudioStreamCopy: true,
-          SubtitleStreamIndex: -1,
+          ...(burnSubtitles ? { SubtitleStreamIndex: subtitleStreamIndex } : {}),
+          MediaSourceId: options.mediaSourceId,
+          AlwaysBurnInSubtitleWhenTranscoding: burnSubtitles,
           DeviceProfile: deviceProfile(),
         },
       },
@@ -190,7 +231,12 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
     );
 
     const source = info.MediaSources[0];
-    const isDirect = allowDirectPlay && source?.SupportsDirectPlay === true;
+    const subtitleStreams = source?.MediaStreams?.filter((stream) => stream.Type === 'Subtitle') ?? [];
+    if (options.subtitlesEnabled && options.subtitleStreamIndex === undefined && subtitleStreams.length) {
+      const selected = subtitleStreams.find((stream) => stream.IsDefault) ?? subtitleStreams[0]!;
+      return prepare(itemId, { ...options, subtitleStreamIndex: selected.Index, mediaSourceId: source!.Id });
+    }
+    const isDirect = allowDirectPlay && !burnSubtitles && source?.SupportsDirectPlay === true;
     if (!source || (!isDirect && !source.TranscodingUrl)) {
       throw new JellyfinError('invalidResponse', 'The server offered no way to play this title');
     }
@@ -203,6 +249,13 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
       url = serverUrl + source.TranscodingUrl;
       if (!/[?&]ApiKey=/i.test(url)) url += `&${keyParameter}`;
     }
+    // A server-generated URL can retain its default subtitle selection even when the
+    // request omitted it. Rebuild these parameters from the actual UI preference.
+    const [streamPath, query = ''] = url.split('?');
+    const streamParameters = query.split('&').filter((parameter) => parameter
+      && !['subtitlestreamindex', 'subtitlemethod'].includes(parameter.split('=')[0]!.toLowerCase()));
+    if (burnSubtitles) streamParameters.push(`SubtitleStreamIndex=${subtitleStreamIndex}`, 'SubtitleMethod=Encode');
+    url = `${streamPath}?${streamParameters.join('&')}`;
     const reasons = /[?&]TranscodeReasons=([^&]*)/i.exec(url)?.[1] ?? '';
 
     const report = (path: string, positionSeconds: number, isPaused: boolean) =>
@@ -220,6 +273,8 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
       }).catch(() => warn(`Could not report playback to ${path}`));
 
     return {
+      hasSubtitles: subtitleStreams.length > 0 || burnSubtitles,
+      subtitlesEnabled: burnSubtitles,
       url,
       delivery: isDirect ? 'file' : 'hls',
       method: isDirect ? 'directPlay' : 'serverConverted',

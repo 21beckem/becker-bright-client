@@ -1,8 +1,9 @@
 import { createJellyfinCore, JellyfinError, QuickConnectAttempt, SessionState } from '@jellyfin-tv/core';
-import { createEffect, createSignal, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
+import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
 import { createBrowserPlatform } from './platform/browserPlatform';
 import { config } from './config';
-import { createNavigator } from './navigator';
+import { createNavigator, Section } from './navigator';
+import { ConfirmModal } from './components/Modal';
 import { DetailsScreen } from './screens/DetailsScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { PlayerScreen } from './screens/PlayerScreen';
@@ -16,6 +17,14 @@ export function App() {
   const [isBusy, setIsBusy] = createSignal(false);
   const [errorMessage, setErrorMessage] = createSignal('');
   const navigator = createNavigator();
+  const [isNavOpen, setIsNavOpen] = createSignal(false);
+  const [confirmation, setConfirmation] = createSignal<'signOut' | 'exit'>();
+  const sections: { id: Section; label: string; icon: string }[] = [
+    { id: 'search', label: 'Search', icon: '⌕' }, { id: 'home', label: 'Home', icon: '⌂' },
+    { id: 'movies', label: 'Movies', icon: '▣' }, { id: 'shows', label: 'Shows', icon: '▤' },
+    { id: 'settings', label: 'Settings', icon: '⚙' },
+  ];
+  navigator.setExitHandler(() => setConfirmation('exit'));
   let currentAttempt: QuickConnectAttempt | undefined;
 
   onCleanup(jellyfin.subscribe(setSession));
@@ -83,9 +92,45 @@ export function App() {
     return current.status === 'signedIn' ? current.user.name : '';
   };
 
+  createEffect(() => {
+    const screen = navigator.current();
+    setIsNavOpen(false);
+    if (session().status !== 'signedIn' || screen.name !== 'library') return;
+    const remembered = navigator.rememberedFocusKey();
+    const observer = new MutationObserver(focusScreen);
+    function focusScreen() {
+      const content = document.querySelector('.screen-content');
+      if (!content || document.querySelector('[role="dialog"]')) return;
+      const controls = Array.from(content.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)'));
+      const restored = controls.find((control) => control.dataset.focusKey === remembered);
+      if (!restored && content.querySelector('[role="status"]')) return;
+      const target = restored ?? (screen.name === 'library' && screen.section === 'search'
+        ? content.querySelector<HTMLElement>('.keyboard button') : content.querySelector<HTMLElement>('.poster')) ?? controls[0];
+      if (!target) return;
+      observer.disconnect();
+      target.focus();
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    observer.observe(document.body, { childList: true, subtree: true });
+    const timer = window.setTimeout(focusScreen);
+    onCleanup(() => { observer.disconnect(); window.clearTimeout(timer); });
+  });
+
   return (
-    <main classList={{ thumb: config.imageStyle === 'thumb' }}>
+    <main classList={{ thumb: config.imageStyle === 'thumb', 'tv-layout': session().status === 'signedIn' && navigator.current().name !== 'player' }}>
       <Show when={!isRestoring()} fallback={<p>Loading…</p>}>
+        <Show when={session().status === 'signedIn' && navigator.current().name !== 'player' && navigator.current().name !== 'server'}>
+          <nav class="sidebar" classList={{ expanded: isNavOpen() }} aria-label="Main navigation"
+            onFocusIn={() => setIsNavOpen(true)} onFocusOut={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsNavOpen(false);
+            }}>
+            <For each={sections}>{(section) => <button class="secondary" data-focus-key={`nav-${section.id}`}
+              aria-label={section.label} aria-current={navigator.section() === section.id ? 'page' : undefined}
+              onClick={() => navigator.selectSection(section.id)}>
+              <span aria-hidden="true">{section.icon}</span><span>{section.label}</span>
+            </button>}</For>
+          </nav>
+        </Show>
         <Switch>
           <Match when={screenOfType('server') || !server()}>
             <ServerScreen initialAddress={server()?.url ?? ''} isBusy={isBusy()} onConnect={connect}
@@ -98,9 +143,8 @@ export function App() {
             {(screen) => <DetailsScreen jellyfin={jellyfin} navigator={navigator} itemId={screen.itemId} />}
           </Match>
           <Match when={session().status === 'signedIn'}>
-            <h1>Welcome, {userName()}</h1>
-            <LibraryScreen jellyfin={jellyfin} navigator={navigator} />
-            <button class="secondary" onClick={() => runAction(() => jellyfin.signOut())}>Sign out</button>
+            <LibraryScreen jellyfin={jellyfin} navigator={navigator} section={navigator.section()}
+              userName={userName()} serverName={server()?.name ?? ''} onSignOut={() => setConfirmation('signOut')} />
           </Match>
           <Match when={session().status === 'serverUnreachable'}>
             <h1>Can’t reach {server()?.name}</h1>
@@ -115,6 +159,15 @@ export function App() {
         </Switch>
       </Show>
       <p class="error" role="alert">{errorMessage()}</p>
+      <Show when={confirmation()} keyed>{(action) => <ConfirmModal
+        title={action === 'signOut' ? 'Sign out?' : 'Exit Jellyfin TV?'}
+        message={action === 'signOut' ? 'You will need to sign in again to watch your library.' : 'Are you sure you want to leave the app?'}
+        confirmLabel={action === 'signOut' ? 'Sign out' : 'Exit app'}
+        onCancel={() => setConfirmation(undefined)} onConfirm={() => {
+          setConfirmation(undefined);
+          if (action === 'signOut') void runAction(() => jellyfin.signOut());
+          else navigator.exit();
+        }} />}</Show>
     </main>
   );
 }

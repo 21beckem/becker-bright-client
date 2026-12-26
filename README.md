@@ -21,3 +21,13 @@ A server address typed without a scheme is treated as https. Type http:// explic
 
 ## Web app
 `npm run dev -w @jellyfin-tv/web`, then open the printed address.
+
+The TV layout uses a floating navigation rail, shared media grids, and CSS variables in
+`apps/web/src/styles.css` for theming. Home combines Jellyfin's native resume and suggestion
+rows with the full movie/show/video catalog. Genre sorting uses the first genre, then title.
+Selecting an episode plays it directly; Back restores focus to that episode on the single show page.
+
+`npm test` runs the core tests and browser regression tests with mocked Jellyfin responses and
+media events. Browser tests use installed Edge on Windows; on other systems install Chromium
+with `npx playwright install chromium`. Set `PLAYWRIGHT_CHANNEL` to override the browser channel.
+Actual decoding, server conversion, and closing a packaged TV window still need device testing.

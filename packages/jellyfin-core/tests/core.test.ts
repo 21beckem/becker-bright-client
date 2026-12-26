@@ -1,18 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createJellyfinCore, Platform } from '../src';
+import { createJellyfinCore, Platform, HttpRequest } from '../src';
 import { listSkippingInvalidItems, stringValue } from '../src/validation';
 
 type Reply = { status?: number; body?: unknown } | 'offline';
 
 /** Behaves like Roku where it matters: failures are plain objects, not Errors. */
-function fakePlatform(replies: Record<string, Reply>, saved = new Map<string, string>()): Platform {
+function fakePlatform(replies: Record<string, Reply>, saved = new Map<string, string>(), inspect?: (request: HttpRequest) => Reply | undefined): Platform {
   return {
     playbackCapabilities: () => ({ directPlay: [], streaming: { videoCodecs: ['h264'], audioCodecs: ['aac'] } }),
     http: {
-      send({ url }) {
+      send(request) {
+        const { url } = request;
         const path = url.replace('https://media.test', '').split('?')[0] ?? '';
-        const reply = replies[path] ?? 'offline';
+        const reply = inspect?.(request) ?? replies[path] ?? 'offline';
         return {
           response: reply === 'offline'
             ? Promise.reject({ name: 'DataError', message: 'offline' })
@@ -104,4 +105,91 @@ test('prefers the original file and falls back to the server stream', async () =
   assert.equal(fallback.delivery, 'hls');
   assert.equal(fallback.conversionReasons, 'ContainerNotSupported');
   assert.match(fallback.url, /ApiKey=t$/);
+});
+
+test('subtitles are explicitly off by default and enabled streams use server rendering', async () => {
+  const requests: Record<string, unknown>[] = [];
+  const core = createJellyfinCore(fakePlatform(goodServer, undefined, (request) => {
+    if (!request.url.includes('/PlaybackInfo')) return;
+    requests.push(JSON.parse(request.body!));
+    return { body: { PlaySessionId: 'p', MediaSources: [{ Id: 'source', SupportsDirectPlay: true,
+      MediaStreams: [{ Type: 'Audio', Index: 0 }, { Type: 'Subtitle', Index: 3 }, { Type: 'Subtitle', Index: 5, IsDefault: true }],
+      TranscodingUrl: '/Videos/1/master.m3u8?SubtitleStreamIndex=5',
+    }] } };
+  }));
+  await core.connectToServer('media.test');
+  await (await core.startQuickConnect()).approval;
+  const off = await core.playback.prepare('1');
+  assert.equal('SubtitleStreamIndex' in requests[0]!, false);
+  assert.doesNotMatch(off.url, /SubtitleStreamIndex=/i);
+  assert.equal(off.subtitlesEnabled, false);
+  assert.equal(off.hasSubtitles, true);
+  const on = await core.playback.prepare('1', { subtitlesEnabled: true, startSeconds: 42 });
+  assert.equal(requests[2]!.SubtitleStreamIndex, 5);
+  assert.equal(requests[2]!.EnableDirectPlay, false);
+  assert.equal(requests[2]!.EnableDirectStream, false);
+  assert.equal(requests[2]!.AlwaysBurnInSubtitleWhenTranscoding, true);
+  assert.equal(on.method, 'serverConverted');
+  assert.equal(on.subtitlesEnabled, true);
+  assert.equal(on.startSeconds, 42);
+  assert.equal(new URL(on.url).searchParams.get('SubtitleStreamIndex'), '5');
+  // Even a stale explicit index must be ignored when the UI has switched Off.
+  const convertedOff = await core.playback.prepare('1', { allowDirectPlay: false, subtitlesEnabled: false, subtitleStreamIndex: 5 });
+  assert.equal('SubtitleStreamIndex' in requests[3]!, false);
+  assert.doesNotMatch(convertedOff.url, /SubtitleStreamIndex=|SubtitleMethod=/i);
+  assert.equal(convertedOff.subtitlesEnabled, false);
+});
+
+test('catalog reads every server page, requests mixed types, and passes release sorting', async () => {
+  const requests: URL[] = [];
+  const core = createJellyfinCore(fakePlatform(goodServer, undefined, ({ url }) => {
+    const parsed = new URL(url);
+    if (parsed.pathname !== '/Items') return;
+    requests.push(parsed);
+    const start = Number(parsed.searchParams.get('StartIndex'));
+    return { body: { TotalRecordCount: 201, Items: Array.from({ length: start === 0 ? 200 : 1 }, (_, index) => ({
+      Id: String(start + index), Name: `Title ${start + index}`, Type: index % 2 ? 'Series' : 'Movie',
+    })) } };
+  }));
+  await core.connectToServer('media.test');
+  await (await core.startQuickConnect()).approval;
+  const items = await core.library.listCatalog({ sort: 'releaseDate' });
+  assert.equal(items.length, 201);
+  assert.deepEqual(requests.map((url) => url.searchParams.get('StartIndex')), ['0', '200']);
+  assert.equal(requests[0]!.searchParams.get('SortBy'), 'PremiereDate,SortName');
+  assert.equal(requests[0]!.searchParams.get('SortOrder'), 'Descending');
+  assert.match(requests[0]!.searchParams.get('IncludeItemTypes')!, /Movie,Series/);
+});
+
+test('genre sorts the full catalog locally, with unknown genres last', async () => {
+  const core = createJellyfinCore(fakePlatform({ ...goodServer, '/Items': { body: { Items: [
+    { Id: '1', Name: 'Unknown', Type: 'Movie' },
+    { Id: '2', Name: 'Zebra', Type: 'Series', Genres: ['Comedy'] },
+    { Id: '3', Name: 'Alpha', Type: 'Movie', Genres: ['Comedy'] },
+    { Id: '4', Name: 'Action', Type: 'Movie', Genres: ['Action'] },
+  ] } } }));
+  await core.connectToServer('media.test');
+  await (await core.startQuickConnect()).approval;
+  assert.deepEqual((await core.library.listCatalog({ sort: 'genre' })).map((item) => item.id), ['4', '3', '2', '1']);
+});
+
+test('home rows use native mixed-media endpoints and preserve episode resume data', async () => {
+  const requests: URL[] = [];
+  const episode = { Id: 'e', Name: 'Pilot', Type: 'Episode', SeriesName: 'Show', SeriesId: 's', UserData: { PlaybackPositionTicks: 900000000 } };
+  const core = createJellyfinCore(fakePlatform(goodServer, undefined, ({ url }) => {
+    const parsed = new URL(url);
+    if (!['/Users/u/Items/Resume', '/Items/Suggestions'].includes(parsed.pathname)) return;
+    requests.push(parsed);
+    return { body: { Items: [episode, { Id: 'm', Name: 'Movie', Type: 'Movie' }] } };
+  }));
+  await core.connectToServer('media.test');
+  await (await core.startQuickConnect()).approval;
+  const resume = await core.library.listContinueWatching();
+  await core.library.listSuggested();
+  assert.equal(resume[0]!.resumeSeconds, 90);
+  assert.equal(resume[0]!.seriesTitle, 'Show');
+  assert.deepEqual(requests.map((url) => url.pathname), ['/Users/u/Items/Resume', '/Items/Suggestions']);
+  assert.match(requests[0]!.searchParams.get('IncludeItemTypes')!, /Movie,Episode/);
+  assert.match(requests[1]!.searchParams.get('type')!, /Movie,Series/);
+  assert.ok(requests.every((url) => url.searchParams.get('userId') === 'u'));
 });

@@ -3,11 +3,11 @@ import type { PlaybackCapabilities, Platform } from '@jellyfin-tv/core';
 /** localStorage can be blocked on some devices, so fall back to memory. */
 const memoryFallback = new Map<string, string>();
 
-function readStored(key: string): string | undefined {
+export function readStored(key: string): string | undefined {
   try { return localStorage.getItem(key) ?? undefined; } catch { return memoryFallback.get(key); }
 }
 
-function writeStored(key: string, value: string): void {
+export function writeStored(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { memoryFallback.set(key, value); }
 }
 

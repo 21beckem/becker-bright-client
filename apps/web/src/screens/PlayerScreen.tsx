@@ -2,8 +2,10 @@ import type { createJellyfinCore, PlaybackSession } from '@jellyfin-tv/core';
 import Hls from 'hls.js';
 import { createSignal, onCleanup, onMount, Show } from 'solid-js';
 import { config } from '../config';
+import { readStored, writeStored } from '../platform/browserPlatform';
 
 const PROGRESS_INTERVAL_MILLISECONDS = 10000;
+const SUBTITLE_PREFERENCE_KEY = 'jellyfin-subtitles-enabled';
 
 export function PlayerScreen(props: {
   jellyfin: ReturnType<typeof createJellyfinCore>;
@@ -18,6 +20,11 @@ export function PlayerScreen(props: {
   const [status, setStatus] = createSignal('Loading…');
   const [isOverlayOpen, setIsOverlayOpen] = createSignal(true);
   const [isPaused, setIsPaused] = createSignal(false);
+  const [isBuffering, setIsBuffering] = createSignal(true);
+  let hasStarted = false;
+  const [subtitlesEnabled, setSubtitlesEnabled] = createSignal(readStored(SUBTITLE_PREFERENCE_KEY) === 'true');
+  const [hasSubtitles, setHasSubtitles] = createSignal(false);
+  const [isChangingSubtitles, setIsChangingSubtitles] = createSignal(false);
   const [position, setPosition] = createSignal(props.movie.resumeSeconds);
   const [duration, setDuration] = createSignal(0);
   const [seekNotice, setSeekNotice] = createSignal('');
@@ -28,8 +35,9 @@ export function PlayerScreen(props: {
   /** Hides the controls after the timeout, unless the video is paused. */
   function restartOverlayTimer(): void {
     window.clearTimeout(overlayTimer);
+    if (!hasStarted || isBuffering() || video.paused) return;
     overlayTimer = window.setTimeout(() => {
-      if (!video.paused) setIsOverlayOpen(false);
+      if (!video.paused && !isBuffering()) setIsOverlayOpen(false);
     }, config.playerOverlayTimeoutMilliseconds);
   }
 
@@ -47,12 +55,25 @@ export function PlayerScreen(props: {
   }
 
   function resume(): void {
-    void video.play();
+    void video.play().catch(() => playbackFailed('Press OK to play'));
+    openOverlay();
+  }
+
+  function buffering(): void {
+    if (isClosed) return;
+    setIsBuffering(true);
     window.clearTimeout(overlayTimer);
-    setIsOverlayOpen(false);
+  }
+
+  function playbackFailed(message: string): void {
+    setIsBuffering(false);
+    setStatus(message);
+    window.clearTimeout(overlayTimer);
+    setIsOverlayOpen(true);
   }
 
   function seek(direction: 1 | -1): void {
+    if (!hasStarted) return;
     video.currentTime = Math.max(0, video.currentTime + direction * config.seekSeconds);
     if (isOverlayOpen()) return restartOverlayTimer();
     setSeekNotice(direction > 0 ? `» ${config.seekSeconds} seconds` : `« ${config.seekSeconds} seconds`);
@@ -68,28 +89,59 @@ export function PlayerScreen(props: {
   }
 
   async function load(allowDirectPlay: boolean): Promise<void> {
+    buffering();
+    hasStarted = false;
+    setIsOverlayOpen(true);
     try {
       const prepared = await props.jellyfin.playback.prepare(props.movie.id, {
         startSeconds: lastPositionSeconds, allowDirectPlay,
+        subtitlesEnabled: subtitlesEnabled(),
       });
       if (isClosed) return void prepared.stop(lastPositionSeconds);
       playback = prepared;
+      setHasSubtitles(prepared.hasSubtitles);
       setStatus(prepared.method === 'directPlay' ? 'Direct play' : 'Converted by server');
       if (prepared.method === 'serverConverted') window.setTimeout(() => void showConversion(prepared), 5000);
-      video.onloadedmetadata = () => { video.currentTime = prepared.startSeconds; };
+      video.onloadedmetadata = () => { video.currentTime = prepared.startSeconds; disableNativeSubtitles(); };
       if (prepared.delivery === 'hls' && Hls.isSupported()) {
-        hls = new Hls({ startPosition: prepared.startSeconds });
-        hls.on(Hls.Events.ERROR, (_event, data) => { if (data.fatal) setStatus(`Playback failed: ${data.details}`); });
+        hls = new Hls({ startPosition: prepared.startSeconds, enableWebVTT: false, enableIMSC1: false, enableCEA708Captions: false });
+        hls.subtitleDisplay = false;
+        hls.on(Hls.Events.ERROR, (_event, data) => { if (data.fatal) playbackFailed(`Playback failed: ${data.details}`); });
         hls.loadSource(prepared.url);
         hls.attachMedia(video);
       } else {
         video.src = prepared.url;
       }
       void prepared.reportStarted();
-      video.play().catch(() => setStatus('Press OK to play'));
+      video.play().catch(() => { if (!isClosed) playbackFailed('Press OK to play'); });
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Playback failed');
+      if (!isClosed) playbackFailed(error instanceof Error ? error.message : 'Playback failed');
     }
+  }
+
+  // Enabled subtitles are rendered by Jellyfin, so native/default tracks always stay off.
+  function disableNativeSubtitles(): void {
+    for (let index = 0; index < video.textTracks.length; index++) {
+      const track = video.textTracks[index];
+      if (track.mode !== 'disabled') track.mode = 'disabled';
+    }
+    if (hls) { hls.subtitleDisplay = false; hls.subtitleTrack = -1; }
+  }
+
+  async function toggleSubtitles(): Promise<void> {
+    if (isChangingSubtitles() || !playback) return;
+    setIsChangingSubtitles(true);
+    const enabled = !subtitlesEnabled();
+    setSubtitlesEnabled(enabled);
+    writeStored(SUBTITLE_PREFERENCE_KEY, String(enabled));
+    const previous = playback;
+    playback = undefined;
+    video.pause();
+    hls?.destroy();
+    hls = undefined;
+    await previous.stop(lastPositionSeconds);
+    if (!isClosed) await load(true);
+    setIsChangingSubtitles(false);
   }
 
   async function showConversion(prepared: PlaybackSession): Promise<void> {
@@ -100,9 +152,10 @@ export function PlayerScreen(props: {
   }
 
   function handleVideoError(): void {
+    if (isClosed) return;
     // The device claimed it could play the original but could not, so ask for a stream.
     if (playback?.method !== 'directPlay') {
-      setStatus('This video could not be played');
+      playbackFailed('This video could not be played');
       return;
     }
     void playback.stop(lastPositionSeconds);
@@ -130,12 +183,16 @@ export function PlayerScreen(props: {
   const reportProgress = () => void playback?.reportProgress(lastPositionSeconds, video.paused);
 
   onMount(() => {
+    video.textTracks.addEventListener('addtrack', disableNativeSubtitles);
+    video.textTracks.addEventListener('change', disableNativeSubtitles);
     window.setTimeout(() => playButton?.focus());
     window.addEventListener('keydown', handleKey);
     const progressTimer = window.setInterval(reportProgress, PROGRESS_INTERVAL_MILLISECONDS);
     void load(true);
     onCleanup(() => {
       isClosed = true;
+      video.textTracks.removeEventListener('addtrack', disableNativeSubtitles);
+      video.textTracks.removeEventListener('change', disableNativeSubtitles);
       window.removeEventListener('keydown', handleKey);
       window.clearInterval(progressTimer);
       window.clearTimeout(overlayTimer);
@@ -153,9 +210,13 @@ export function PlayerScreen(props: {
   return (
     <div class="player" classList={{ 'overlay-open': isOverlayOpen() }} onMouseMove={openOverlay}>
       <video ref={video} onError={handleVideoError} onEnded={() => props.onClose()}
-        onPlaying={restartOverlayTimer}
+        onLoadStart={buffering} onWaiting={buffering} onSeeking={buffering}
+        onStalled={() => { if (video.readyState < 3) buffering(); }}
+        onCanPlay={() => { if (video.paused) setIsBuffering(false); }}
+        onSeeked={() => { if (video.paused && video.readyState >= 3) setIsBuffering(false); }}
+        onPlaying={() => { hasStarted = true; setIsBuffering(false); restartOverlayTimer(); }}
         onPlay={() => setIsPaused(false)}
-        onPause={() => { setIsPaused(true); reportProgress(); }}
+        onPause={() => { setIsPaused(true); if (!isClosed) openOverlay(); reportProgress(); }}
         onDurationChange={() => setDuration(Number.isFinite(video.duration) ? video.duration : 0)}
         onClick={() => (video.paused ? resume() : pause())}
         onTimeUpdate={() => {
@@ -163,6 +224,7 @@ export function PlayerScreen(props: {
           setPosition(video.currentTime);
         }} />
       <div class="notice" role="status">{seekNotice()}</div>
+      <Show when={isBuffering()}><div class="buffering" role="status">Loading…</div></Show>
       <Show when={isOverlayOpen()}>
         <header>
           <button class="secondary" onClick={() => props.onClose()}>Exit</button>
@@ -176,6 +238,10 @@ export function PlayerScreen(props: {
             {isPaused() ? 'Play' : 'Pause'}
           </button>
           <button class="secondary" onClick={() => seek(1)}>{config.seekSeconds}s »</button>
+          <button class="secondary" aria-pressed={subtitlesEnabled()} disabled={!hasSubtitles() || isChangingSubtitles()}
+            onClick={() => void toggleSubtitles()}>
+            Subtitles: {subtitlesEnabled() ? 'On' : 'Off'}{!hasSubtitles() ? ' (unavailable)' : ''}
+          </button>
         </footer>
       </Show>
     </div>
