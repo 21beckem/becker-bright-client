@@ -3,6 +3,7 @@ import { createResource, createSignal, For, Show } from 'solid-js';
 import type { Navigator } from '../navigator';
 import { PosterGrid, restoreFocus } from './PosterGrid';
 import { Icon } from '../components/Icon';
+import { config } from '../config';
 
 export function DetailsScreen(props: {
   jellyfin: ReturnType<typeof createJellyfinCore>; navigator: Navigator; itemId: string;
@@ -53,8 +54,9 @@ export function DetailsScreen(props: {
             {/* <button class="secondary" data-focus-key="details-back" onClick={props.navigator.back}>Back</button> */}
             <div class="details">
               <Show when={loaded().item.imageUrl}>
-                <div {...art(loaded().item)}>
+                <div {...art(loaded().item)} data-light="opaque">
                   <img src={loaded().item.imageUrl} alt="" />
+                  <span class="detail-light" classList={{ 'bb-lit': config.light.enabled }} data-light="receives" aria-hidden="true" />
                 </div>
               </Show>
               <div>
@@ -73,7 +75,8 @@ export function DetailsScreen(props: {
                 }</Show>
                 <Show when={isPlayable(loaded().item)}>
                   <For each={loaded().item.resumeSeconds > 0 ? ['Resume', 'Start over'] : ['Play']}>{(label, index) =>
-                    <button data-focus-key={`play-${label}`} ref={restoreFocus(props.navigator, `play-${label}`, index() === 0)}
+                    <button classList={{ 'bb-lit': config.light.enabled }} data-light="receives" data-focus-light
+                      data-focus-key={`play-${label}`} ref={restoreFocus(props.navigator, `play-${label}`, index() === 0)}
                       onClick={() => play(loaded().item, label === 'Start over' ? 0 : loaded().item.resumeSeconds)} style="margin: 1em 1em 0 0;">
                         <Icon name="play" />
                         {label}

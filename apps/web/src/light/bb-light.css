@@ -1,0 +1,76 @@
+/* ==========================================================================
+   Becker Bright light system — drop-in CSS companion for light-engine.js
+   Everything here is optional helpers; the engine itself needs none of it
+   EXCEPT the two canvas layer rules (.bb-rays / .bb-flare).
+   ========================================================================== */
+
+:root {
+  /* palette (see HANDOFF.md) */
+  --bb-sky-top: #5c9ddb;
+  --bb-sky-mid: #447fbc;
+  --bb-sky-low: #2c5b94;
+  --bb-glow:    #ffecc8;     /* warm light used for rim / sheen */
+  --bb-ink:     #e9f1fb;
+  --bb-ink-dim: #c9d9ea;
+  --bb-accent:  #ffd08a;     /* progress bars etc. */
+}
+
+/* ---- 1. REQUIRED: the two canvases -------------------------------------------------
+   Create them yourself (see HANDOFF.md) and give them these classes.
+   .bb-rays must sit ABOVE the page background but BELOW all UI;
+   .bb-flare sits above the UI. Both use screen blending so black = invisible. */
+.bb-rays  { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; mix-blend-mode: screen; pointer-events: none; }
+.bb-flare { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 6; mix-blend-mode: screen; pointer-events: none; }
+
+/* ---- 2. Sky background (put on html/body or the outermost app container) ---------- */
+.bb-sky {
+  background:
+    radial-gradient(90% 60% at 50% 0%, rgba(255, 236, 205, .22), transparent 65%),
+    linear-gradient(180deg, var(--bb-sky-top) 0%, var(--bb-sky-mid) 42%, var(--bb-sky-low) 100%);
+}
+
+/* ---- 3. Glass: use with data-light="translucent" ------------------------------------
+   The engine sets <html data-light-translucent="both|tint|dim-blur">; the three blocks
+   below make the real CSS glass match what the shader does to the rays behind it.
+   Per-panel tint: set --glass-tint here AND data-light-tint="#hex" on the element. */
+.bb-glass {
+  --glass-tint: #7fb0ff;
+  --glass-blur: 14px;
+  background: color-mix(in srgb, var(--glass-tint) 14%, rgba(18, 42, 78, .42));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, .09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 1rem 2.5rem rgba(0, 0, 0, .25);
+}
+:root[data-light-translucent="tint"]     .bb-glass { --glass-blur: 3px;  background: color-mix(in srgb, var(--glass-tint) 26%, rgba(16, 38, 70, .3)); }
+:root[data-light-translucent="dim-blur"] .bb-glass { --glass-blur: 22px; background: rgba(18, 42, 78, .5); }
+
+/* ---- 4. Lit element: rim light on the edge facing the light + sheen where it lands --
+   Use with data-light="receives" (or "opaque receives"). The engine writes
+   --li (0..~1 intensity) --la (angle pointing away from light) --lx/--ly (light position in %).
+   Element needs: position:relative; border-radius (pseudo-elements inherit it). */
+.bb-lit { --li: 0; position: relative; }
+.bb-lit::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; mix-blend-mode: screen;
+  background: radial-gradient(120% 130% at var(--lx, 50%) var(--ly, 50%), rgba(255, 232, 190, calc(var(--li) * .5)), transparent 62%);
+}
+.bb-lit::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 2.5px; pointer-events: none; z-index: 1;
+  background: linear-gradient(var(--la, 0deg), rgba(255, 238, 205, calc(var(--li) * 1.05)) 0%, rgba(255, 238, 205, 0) 58%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
+}
+
+/* ---- 5. Soft inner sheen only (for nav items, buttons, list rows) ------------------- */
+.bb-sheen {
+  --li: 0;
+  background: radial-gradient(130% 160% at var(--lx, 0%) var(--ly, 0%), rgba(255, 232, 190, calc(var(--li) * .22)), transparent 70%);
+}
+
+/* ---- 6. Glow for text/glyphs/logos (needs display:inline-block on inline text) ------ */
+.bb-glow {
+  --li: 0;
+  filter: drop-shadow(0 0 calc(3px + var(--li) * 26px) rgba(150, 205, 255, calc(.14 + var(--li) * .72)));
+}
+
+@media (prefers-reduced-motion: reduce) { .bb-rays, .bb-flare { /* engine also stops its own loop */ } }

@@ -1,0 +1,172 @@
+import { test, expect } from '@playwright/test';
+import { signIn } from './fixtures';
+import type {} from '../src/light/types';
+
+declare global { interface Window { __lightDraws: number } }
+
+test.use({ launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } });
+
+test.describe('Becker Bright lighting', () => {
+
+  test('browsing uses the config file, rounded receivers, glass modes and the clock capsule', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('bb-light-config-v1', JSON.stringify({ intensity: 0, motion: false })));
+    await signIn(page);
+    await expect.poll(() => page.evaluate(() => window.BBLight!.stats().webgl)).toBe(true);
+    expect(await page.evaluate(() => window.BBLight!.getConfig().intensity)).toBe(1);
+    await expect(page.locator('#bb-rays')).toBeVisible();
+    await expect(page.locator('.status-capsule time')).toHaveText(/\d+:\d{2}/);
+    await expect(page.locator('.status-capsule .avatar')).toHaveCount(0);
+    await expect(page.getByRole('img', { name: /Network available/ })).toBeVisible();
+    await page.context().setOffline(true);
+    await expect(page.getByRole('img', { name: 'Network offline' })).toBeVisible();
+    await page.context().setOffline(false);
+    const poster = page.locator('[data-focus-key="resume-m"]');
+    await poster.focus();
+    await expect.poll(() => poster.evaluate((el) => parseFloat((el as HTMLElement).style.getPropertyValue('--li')))).toBeGreaterThan(.5);
+    expect(await poster.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none');
+    expect(await poster.evaluate((el) => parseFloat(getComputedStyle(el).borderRadius))).toBeGreaterThan(0);
+    const backgrounds: string[] = [];
+    for (const mode of ['both', 'tint', 'dim-blur'] as const) {
+      await page.evaluate((translucent) => window.BBLight!.setConfig({ translucent }), mode);
+      backgrounds.push(await page.locator('.sidebar').evaluate((el) => getComputedStyle(el).backgroundColor));
+    }
+    expect(new Set(backgrounds).size).toBe(3);
+    for (const section of ['Movies', 'Shows', 'Collections', 'Search', 'Settings', 'Home']) {
+      await page.getByRole('button', { name: section, exact: true }).click();
+      await expect(page.locator('#bb-rays')).toBeVisible();
+      expect(await page.evaluate(() => window.BBLight!.isPaused())).toBe(false);
+    }
+    await page.locator('[data-focus-key="all-s"]').click();
+    await expect(page.getByRole('heading', { name: 'Green show', exact: true })).toBeVisible();
+    await expect(page.locator('.poster[data-light="opaque receives"]').first()).toBeVisible();
+    expect(await page.evaluate(() => window.BBLight!.isPaused())).toBe(false);
+    // No demo controls or persistence override are added to Settings.
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(page.locator('select, input[type="range"], input[type="checkbox"]')).toHaveCount(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bb-light-config-v1')!).intensity)).toBe(0);
+  });
+
+  test('playback cancels every GPU draw until the player closes, including failures and ended', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__lightDraws = 0;
+      const draw = WebGLRenderingContext.prototype.drawArrays;
+      WebGLRenderingContext.prototype.drawArrays = function (...args) { window.__lightDraws++; draw.apply(this, args); };
+    });
+    await signIn(page);
+    await expect.poll(() => page.evaluate(() => window.__lightDraws)).toBeGreaterThan(0);
+    const open = () => page.locator('[data-focus-key="resume-m"]').click();
+    await open();
+    await expect(page.locator('.player')).toBeVisible();
+    await expect(page.locator('#bb-flare')).toBeHidden();
+    const draws = await page.evaluate(() => {
+      window.BBLight!.setSource({ x: .2, y: .3 });
+      window.BBLight!.refresh();
+      window.BBLight!.setConfig({ renderScale: .35 });
+      window.dispatchEvent(new Event('resize'));
+      return window.__lightDraws;
+    });
+    await page.waitForTimeout(650); // catches the engine's former delayed still-frame draw
+    expect(await page.evaluate(() => window.__lightDraws)).toBe(draws);
+    expect(await page.evaluate(() => window.BBLight!.stats())).toMatchObject({ fps: 0, still: true, paused: ['playback'] });
+    await page.getByRole('button', { name: 'Exit', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.__lightDraws)).toBeGreaterThan(draws);
+    await open();
+    await page.locator('video').dispatchEvent('ended');
+    await expect(page.locator('.player')).toHaveCount(0);
+    expect(await page.evaluate(() => window.BBLight!.isPaused())).toBe(false);
+    await page.route('https://media.test/Items/m/PlaybackInfo', (route) => route.fulfill({ status: 500 }));
+    await open();
+    await expect(page.locator('.player')).toBeVisible();
+    expect(await page.evaluate(() => window.BBLight!.isPaused())).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.player')).toHaveCount(0);
+    expect(await page.evaluate(() => window.BBLight!.isPaused())).toBe(false);
+  });
+
+  test('reduced motion renders still frames, and hidden tabs retain independent pause reasons', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await signIn(page);
+    await expect.poll(() => page.evaluate(() => window.BBLight!.stats().receivers)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.BBLight!.stats())).toMatchObject({ fps: 0, still: true });
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.BBLight!.pause('playback');
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(await page.evaluate(() => window.BBLight!.stats().paused)).toEqual(['playback']);
+    await page.evaluate(() => { window.BBLight!.resume('playback'); delete (document as Partial<Document>).hidden; });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect.poll(() => page.evaluate(() => window.BBLight!.stats().still)).toBe(false);
+  });
+
+  test('large libraries only measure nearby receivers and send at most 32 occluders', async ({ page }) => {
+    await signIn(page, { largeLibrary: true, catalogSize: 600 });
+    await expect(page.locator('.poster')).toHaveCount(616);
+    await expect.poll(() => page.evaluate(() => window.BBLight!.stats().receivers)).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => window.BBLight!.stats().receivers)).toBeLessThan(100);
+    expect(await page.evaluate(() => window.BBLight!.stats().occluders)).toBeLessThanOrEqual(32);
+    await page.locator('[data-focus-key="all-movie599"]').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => page.evaluate(() => window.BBLight!.stats().occluders)).toBeGreaterThan(0);
+  });
+
+  test('the splash and Quick Connect use the self-hosted wordmark without changing sign-in', async ({ page }) => {
+    let release!: () => void;
+    const restoring = new Promise<void>((resolve) => { release = resolve; });
+    await page.addInitScript(() => localStorage.setItem('jellyfin-session', JSON.stringify({ serverUrl: 'https://media.test', serverName: 'Test server', accessToken: 'old' })));
+    await page.route('https://media.test/**', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === '/Users/Me') { await restoring; return route.fulfill({ status: 401 }); }
+      if (url.pathname === '/QuickConnect/Initiate') return route.fulfill({ json: { Code: '123456', Secret: 'secret', Authenticated: false } });
+      return route.fulfill({ json: { Code: '123456', Secret: 'secret', Authenticated: false } });
+    });
+    await page.goto('/');
+    await expect(page.locator('main.restoring #splash-source')).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Becker Bright' })).toBeVisible();
+    release();
+    await page.getByRole('button', { name: 'Get a sign-in code' }).click();
+    await expect(page.getByRole('img', { name: '123456' })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.fonts.check('800 24px Montserrat'))).toBe(true);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Get a sign-in code' })).toBeVisible();
+  });
+
+  test('disabled lighting retains library, focus and playback behavior', async ({ page }) => {
+    await page.route('**/src/config.ts', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace('enabled: true', 'enabled: false') });
+    });
+    await signIn(page);
+    await expect(page.locator('html')).not.toHaveClass(/bb-enabled/);
+    await expect(page.locator('#bb-rays')).toBeHidden();
+    await expect(page.locator('#bb-flare')).toBeHidden();
+    await expect(page.locator('[data-focus-key="resume-m"]')).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('.sidebar')).toHaveClass(/expanded/);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('[data-focus-key="resume-m"]')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.player')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-focus-key="resume-m"]')).toBeFocused();
+  });
+
+  test('without WebGL the real library still loads and navigates', async ({ page }) => {
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+        return type === 'webgl' ? null : getContext.apply(this, [type, ...args] as Parameters<typeof getContext>);
+      } as typeof getContext;
+    });
+    await signIn(page);
+    expect(await page.evaluate(() => window.BBLight!.stats().webgl)).toBe(false);
+    await page.locator('[data-focus-key="all-s"]').click();
+    await expect(page.getByRole('heading', { name: 'Green show', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  });
+});
+

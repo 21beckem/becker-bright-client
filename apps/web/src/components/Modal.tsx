@@ -38,7 +38,7 @@ export function Modal(props: { title: string; children: JSX.Element; onCancel():
   });
   return <Portal>
     <div class="modal-backdrop" onClick={(event) => { if (event.target === event.currentTarget) props.onCancel(); }}>
-      <div class="modal" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div class="modal" data-light="opaque" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <h2 id={titleId}>{props.title}</h2>
         {props.children}
       </div>

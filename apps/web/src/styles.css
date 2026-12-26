@@ -1,4 +1,11 @@
 :root { color-scheme: dark; --background: #1d1b3a; --surface: #2e2b57; --text: #f3f0ff; --muted: #bbb5e0; --focus: #ffc857; --rail-width: 7.5rem; }
+@font-face {
+  font-family: Montserrat;
+  src: url('/webfonts/Montserrat-Variable.ttf') format('truetype');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 * { box-sizing: border-box; scrollbar-width: none; -ms-overflow-style: none; }
 *::-webkit-scrollbar { display: none; }
 body { margin: 0; background: var(--background); color: var(--text); font: clamp(16px, 1.35vw, 28px)/1.45 "Trebuchet MS", sans-serif; }
@@ -126,4 +133,123 @@ button.poster { display: flex; flex-direction: column; gap: .3em; min-width: 0; 
   .search-keyboard { position: static; }
   .details { gap: 1em; }
   .details > img { max-width: 25%; height: auto; align-self: start; }
+}
+
+/* Becker Bright. Gated so config.light.enabled=false retains the original UI. */
+[hidden] { display: none !important; }
+.bb-rays, .bb-flare { display: none; }
+.bb-enabled .bb-rays, .bb-enabled .bb-flare { display: block; }
+.bb-playing .bb-rays, .bb-playing .bb-flare { display: none; }
+.bb-enabled {
+  font-size: clamp(14px, 1.25vw, 30px);
+  --background: #2c5b94;
+  --surface: #376ba6;
+  --text: #e9f1fb;
+  --muted: #c9d9ea;
+  --focus: #ffd08a;
+}
+.bb-enabled body {
+  min-height: 100vh;
+  font-family: Montserrat, 'Segoe UI', sans-serif;
+  background:
+    radial-gradient(90% 60% at 50% 0%, rgba(255,236,205,.22), transparent 65%),
+    linear-gradient(180deg, #5c9ddb 0%, #447fbc 42%, #2c5b94 100%);
+  background-attachment: fixed;
+}
+.bb-enabled #root { position: relative; z-index: 1; min-height: 100vh; }
+.bb-enabled main, .bb-enabled .screen-content, .bb-enabled .title-page { background: transparent; }
+.bb-enabled main.tv-layout { padding-top: max(5vh, 6rem); }
+.bb-enabled .title-page { height: calc(100vh - max(5vh, 6rem) - 5vh); }
+.bb-enabled button, .bb-enabled input { border-radius: .65rem; }
+.bb-enabled button:not(:disabled):focus, .bb-enabled input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(255,208,138,.65), 0 .5rem 1.5rem rgba(8,24,48,.3);
+}
+.bb-enabled button.secondary { background-color: rgba(18,42,78,.5); }
+.bb-enabled input::placeholder { color: var(--muted); opacity: .75; }
+.bb-enabled .sidebar {
+  left: .35rem;
+  border-radius: 1.2rem;
+  gap: .85em;
+}
+.bb-enabled .sidebar.expanded { border-radius: 1.2rem; width: 15rem; }
+.bb-enabled .sidebar button {
+  --li: 0;
+  color: var(--text);
+  background: radial-gradient(130% 160% at var(--lx, 0%) var(--ly, 0%), rgba(255,232,190,calc(var(--li) * .22)), transparent 70%);
+  border-radius: .8rem;
+}
+.bb-enabled .sidebar button[aria-current="page"] { background-color: rgba(255,255,255,.12); }
+.bb-enabled .sidebar button:focus { background-color: rgba(255,255,255,.2); box-shadow: 0 .5rem 1.5rem rgba(8,24,48,.2); }
+.bb-enabled .grid { gap: 1.4em; padding: .6em; }
+.bb-enabled .media-row { gap: 1.4em; padding: .6em .6em 1.1em; }
+.bb-enabled button.poster {
+  position: relative;
+  padding: 0;
+  border-radius: 1.1rem;
+  background: #3a6aa6;
+  box-shadow: 0 .8rem 1.8rem rgba(8,24,48,.38);
+  transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .25s;
+}
+.bb-enabled button.poster:focus {
+  transform: scale(1.055);
+  z-index: 2;
+  box-shadow: 0 1.4rem 2.6rem rgba(8,24,48,.5);
+}
+.bb-enabled .art { border-radius: 1.1rem; background-color: #3a6aa6; }
+.bb-enabled .poster > span:not(.art), .bb-enabled .poster small { padding: .1em .7em .4em; }
+.bb-enabled .art.progress::after { height: .16rem; border-radius: 0 0 1.1rem 1.1rem; }
+.bb-enabled .art.progress::before { background: linear-gradient(to top, rgba(10,30,62,.72), transparent 22%); }
+.bb-enabled .details > .art { border-radius: 1.1rem; box-shadow: 0 .8rem 1.8rem rgba(8,24,48,.3); }
+.bb-enabled .detail-light { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.bb-enabled .modal { background: #315f92; border-radius: 1.1rem; }
+.bb-enabled .modal-backdrop { background: rgba(10,30,62,.65); }
+
+/* This panel adds no focus stops and never changes navigation behavior. */
+.status-capsule {
+  position: fixed;
+  z-index: 3;
+  top: 1.5rem;
+  right: 2.5rem;
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  padding: .8rem 1.4rem;
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.status-capsule.bb-glass { --glass-tint: #ffb070; }
+.status-capsule time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.status-capsule .connection { display: inline-flex; align-items: center; }
+
+/* The same wordmark is the restoring splash and the login/server masthead. */
+.bb-enabled main.auth-layout { min-height: 100vh; padding: 3rem 6vw; display: flex; flex-direction: column; align-items: center; }
+.auth-layout > form, .auth-layout > section { width: min(100%, 36rem); }
+.auth-layout > h1, .auth-layout > p { text-align: center; }
+.auth-layout h1 { font-size: 1.5em; }
+.auth-layout > .error { max-width: 36rem; }
+.splash-brand { text-align: center; margin: 1rem 0 2rem; flex-shrink: 0; }
+.wordmark { user-select: none; }
+.wordmark .bb-glow { display: inline-block; }
+.becker { font-size: min(2.6vw, 4.6vh); font-weight: 500; letter-spacing: .55em; margin-right: -.55em; color: #dfebf8; line-height: 1; }
+.bright { font-size: min(7.2vw, 12.9vh); font-weight: 800; letter-spacing: .01em; color: #eef6ff; line-height: .95; margin-top: .02em; }
+.letter-i { position: relative; width: .2em; height: .7em; margin: 0 .035em; vertical-align: baseline; }
+.letter-i .stem { position: absolute; left: 0; right: 0; bottom: 0; height: .49em; background: currentColor; }
+.letter-i .tri { position: absolute; left: 50%; top: 0; width: .19em; height: .19em; transform: translateX(-42%); background: #fff; clip-path: polygon(0 0,100% 50%,0 100%); }
+.tagline { font-size: .75rem; letter-spacing: .12em; color: #e6f0fb; font-weight: 500; margin: 1.7rem 0 0; }
+.bb-enabled main.restoring { justify-content: center; }
+.restoring .splash-brand { margin-top: -4vh; }
+.restoring .becker { font-size: min(4.3vw, 7.6vh); }
+.restoring .bright { font-size: min(12vw, 21.5vh); }
+.restoring .tagline { position: absolute; bottom: 11vh; left: 0; right: 0; font-size: min(1.45vw, 2.6vh); }
+.restoring > p { font-size: .8rem; }
+@media (max-width: 800px) {
+  .status-capsule { top: 1rem; right: 1rem; gap: .7rem; font-size: 1rem; }
+  .auth-layout .becker { font-size: 5vw; }
+  .auth-layout .bright { font-size: 14vw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bb-enabled *, .bb-enabled *::before, .bb-enabled *::after { transition: none !important; animation: none !important; }
 }

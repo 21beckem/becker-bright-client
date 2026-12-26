@@ -48,3 +48,17 @@ Home's All grid shows shows, collections, and movies outside collections. Openin
 shows its contents; selecting a movie opens its details. Movies, search, and Continue watching
 still include individual movies. Collection membership and contents are read across all pages,
 with up to four collection requests in flight while the Home grid loads.
+
+Becker Bright lighting applies to every browsing screen. The restoring splash, server setup,
+and Quick Connect share a Montserrat wordmark whose play triangle anchors the light.
+The clock/network capsule has no avatar or keyboard focus stop. The existing collapsing
+navigation, server data, title visibility, and playback controls retain their behavior.
+
+Configure lighting in `apps/web/src/config.ts` under `light`: `enabled`, `fpsCap`,
+`renderScale`, `translucent` (`both`, `tint`, `dim-blur`), `softness`, `intensity`,
+`flare`, `motion`, and `followFocus`. These values take precedence over any saved
+Light Lab demo configuration; there is no lighting settings UI or localStorage override.
+Set `enabled: false` to retain the original client theme and skip engine initialization.
+Video player entry hides both canvases and suspends all light rendering until the view closes,
+including while loading, paused, buffering, or showing an error. Hidden tabs also suspend it;
+reduced motion renders still frames. See [integration notes](docs/light-integration.md).

@@ -11,6 +11,9 @@ import { LibraryScreen } from './screens/LibraryScreen';
 import { PlayerScreen } from './screens/PlayerScreen';
 import { ServerScreen } from './screens/ServerScreen';
 import { SignInScreen } from './screens/SignInScreen';
+import { BrandWordmark } from './components/BrandWordmark';
+import { StatusPanel } from './components/StatusPanel';
+import { installLight } from './light/integration';
 
 export function App() {
   const jellyfin = createJellyfinCore(createBrowserPlatform(), { imageStyle: config.imageStyle });
@@ -29,6 +32,17 @@ export function App() {
   ];
   navigator.setExitHandler(() => setConfirmation('exit'));
   let currentAttempt: QuickConnectAttempt | undefined;
+  const showBrand = () => config.light.enabled && (isRestoring() || session().status !== 'signedIn' || navigator.current().name === 'server');
+
+  onMount(() => {
+    if (!config.light.enabled) return;
+    const light = installLight();
+    createEffect(() => {
+      const playing = session().status === 'signedIn' && navigator.current().name === 'player';
+      light.setScreen(playing ? 'player' : showBrand() ? 'splash' : 'home');
+    });
+    onCleanup(light.destroy);
+  });
 
   onCleanup(jellyfin.subscribe(setSession));
 
@@ -121,14 +135,17 @@ export function App() {
   });
 
   return (
-    <main classList={{ thumb: config.imageStyle === 'thumb', 'tv-layout': session().status === 'signedIn' && navigator.current().name !== 'player' }}>
+    <main classList={{ thumb: config.imageStyle === 'thumb', 'tv-layout': session().status === 'signedIn' && navigator.current().name !== 'player', 'auth-layout': showBrand(), restoring: isRestoring() }}>
+      <Show when={showBrand()}><BrandWordmark /></Show>
       <Show when={!isRestoring()} fallback={<p>Loading…</p>}>
         <Show when={session().status === 'signedIn' && navigator.current().name !== 'player' && navigator.current().name !== 'server'}>
-          <nav class="sidebar" classList={{ expanded: isNavOpen() }} aria-label="Main navigation"
+          <StatusPanel serverName={server()?.name ?? ''} />
+          <nav class="sidebar" classList={{ expanded: isNavOpen(), 'bb-glass': config.light.enabled }} aria-label="Main navigation"
+            data-light="translucent" data-light-tint="#7fb0ff" data-light-transmit="0.5" data-light-diffuse="0.9"
             onFocusIn={() => setIsNavOpen(true)} onFocusOut={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsNavOpen(false);
             }}>
-            <For each={sections}>{(section) => <button class="secondary" data-focus-key={`nav-${section.id}`}
+            <For each={sections}>{(section) => <button class="secondary" data-light="receives" data-focus-key={`nav-${section.id}`}
               aria-label={section.label} aria-current={navigator.section() === section.id ? 'page' : undefined}
               onClick={() => navigator.selectSection(section.id)}>
               <Icon name={section.icon} /><span>{section.label}</span>

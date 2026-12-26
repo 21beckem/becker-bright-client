@@ -31,7 +31,8 @@ export function PosterGrid(props: {
     <div classList={{ grid: !props.row, 'media-row': props.row }}>
       <For each={props.items} fallback={<p>Nothing found.</p>}>
         {(item, index) => (
-          <button class="poster" classList={{ episode: item.type === 'Episode' }}
+          <button class="poster" classList={{ episode: item.type === 'Episode', 'bb-lit': config.light.enabled }}
+            data-light="opaque receives"
             aria-label={[item.seriesTitle, item.title].filter(Boolean).join(': ')}
             data-focus-key={`${props.focusPrefix ?? ''}${item.id}`}
             ref={restoreFocus(props.navigator, `${props.focusPrefix ?? ''}${item.id}`,
