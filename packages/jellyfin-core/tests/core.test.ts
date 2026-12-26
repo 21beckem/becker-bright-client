@@ -210,3 +210,41 @@ test('home rows use native mixed-media endpoints and preserve episode resume dat
   assert.match(requests[1]!.searchParams.get('type')!, /Movie,Series/);
   assert.ok(requests.every((url) => url.searchParams.get('userId') === 'u'));
 });
+
+
+test('Home groups movie collections across pages while retaining shows and server ordering', async () => {
+  const requests: URL[] = [];
+  const core = createJellyfinCore(fakePlatform(goodServer, undefined, ({ url }) => {
+    const parsed = new URL(url);
+    if (parsed.pathname !== '/Items') return;
+    requests.push(parsed);
+    if (parsed.searchParams.has('ParentId')) {
+      assert.equal(parsed.searchParams.get('CollapseBoxSetItems'), 'false');
+      assert.equal(parsed.searchParams.get('Recursive'), 'false');
+      const start = Number(parsed.searchParams.get('StartIndex'));
+      return { body: { TotalRecordCount: 201, Items: start ? [
+        { Id: 'collected', Name: 'Collected movie', Type: 'Movie' },
+      ] : Array.from({ length: 200 }, (_, index) => ({ Id: `show${index}`, Name: 'Show', Type: 'Series' })) } };
+    }
+    return { body: { Items: [
+      { Id: 'collection', Name: 'A collection', Type: 'BoxSet' },
+      { Id: 'collected', Name: 'Collected movie', Type: 'Movie' },
+      { Id: 'standalone', Name: 'Standalone', Type: 'Movie' },
+      { Id: 'show0', Name: 'Show', Type: 'Series' },
+    ] } };
+  }));
+  await core.connectToServer('media.test');
+  await (await core.startQuickConnect()).approval;
+  assert.deepEqual((await core.library.listCatalog({ groupCollections: true })).map((item) => item.id),
+    ['collection', 'standalone', 'show0']);
+  assert.equal(requests[0]!.searchParams.get('IncludeItemTypes'), 'Movie,Series,BoxSet');
+  assert.deepEqual(requests.slice(1).map((url) => url.searchParams.get('StartIndex')), ['0', '200']);
+  requests.length = 0;
+  await core.library.listMovies();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]!.searchParams.get('IncludeItemTypes'), 'Movie');
+  requests.length = 0;
+  await core.library.listCatalog({ searchText: 'Collected', groupCollections: true });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0]!.searchParams.get('SearchTerm'), 'Collected');
+});

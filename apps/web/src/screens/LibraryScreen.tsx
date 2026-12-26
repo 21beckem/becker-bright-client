@@ -11,11 +11,12 @@ export function LibraryScreen(props: {
   userName: string; serverName: string; onSignOut(): void;
 }) {
   return <section class="screen-content">
-    <h1>{props.section === 'home' ? 'Home' : props.section === 'movies' ? 'Movies' : props.section === 'shows' ? 'Shows' : props.section === 'search' ? 'Search' : 'Settings'}</h1>
+    <h1>{props.section === 'home' ? 'Home' : props.section === 'movies' ? 'Movies' : props.section === 'shows' ? 'Shows' : props.section === 'collections' ? 'Collections' : props.section === 'search' ? 'Search' : 'Settings'}</h1>
     <Switch>
       <Match when={props.section === 'home'}><HomeScreen jellyfin={props.jellyfin} navigator={props.navigator} /></Match>
       <Match when={props.section === 'movies'}><CatalogGrid jellyfin={props.jellyfin} navigator={props.navigator} type="movies" /></Match>
       <Match when={props.section === 'shows'}><CatalogGrid jellyfin={props.jellyfin} navigator={props.navigator} type="shows" /></Match>
+      <Match when={props.section === 'collections'}><CatalogGrid jellyfin={props.jellyfin} navigator={props.navigator} type="collections" /></Match>
       <Match when={props.section === 'search'}><SearchScreen jellyfin={props.jellyfin} navigator={props.navigator} /></Match>
       <Match when={props.section === 'settings'}>
         <h2>About Becker Bright TV</h2>

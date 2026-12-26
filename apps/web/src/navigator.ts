@@ -1,7 +1,7 @@
 import { createSignal, onCleanup } from 'solid-js';
 import type { LibrarySort } from '@jellyfin-tv/core';
 
-export type Section = 'search' | 'home' | 'movies' | 'shows' | 'settings';
+export type Section = 'search' | 'home' | 'movies' | 'shows' | 'collections' | 'settings';
 export type Screen =
   | { name: 'library'; section: Section }
   | { name: 'server' }
@@ -15,7 +15,7 @@ export const isBackKey = (event: KeyboardEvent) => event.keyCode === 461 || even
 /** One history guard keeps browser Back and TV Back on the same confirmation path. */
 export function createNavigator() {
   const [entries, setEntries] = createSignal<Entry[]>([home()]);
-  const libraryState = { searchText: '', sorts: { home: 'title', movies: 'title', shows: 'title' } as Record<string, LibrarySort> };
+  const libraryState = { searchText: '', sorts: { home: 'title', movies: 'title', shows: 'title', collections: 'title' } as Record<string, LibrarySort> };
   let onExit = () => {};
   let isExiting = false;
   if (!history.state?.tvGuard) {
@@ -63,7 +63,7 @@ export function createNavigator() {
     back,
     reset(): void {
       libraryState.searchText = '';
-      libraryState.sorts = { home: 'title', movies: 'title', shows: 'title' };
+      libraryState.sorts = { home: 'title', movies: 'title', shows: 'title', collections: 'title' };
       setEntries([home()]);
     },
     exit(): void {

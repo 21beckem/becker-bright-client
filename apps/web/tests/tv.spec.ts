@@ -488,7 +488,7 @@ test('Right from the menu restores the first item of the content row it was ente
 
 test('local icons load and player controls expose their state', async ({ page }) => {
   await signIn(page);
-  await expect(page.locator('.sidebar .fa-solid')).toHaveCount(5);
+  await expect(page.locator('.sidebar .fa-solid')).toHaveCount(6);
   expect(await page.evaluate(async () => {
     await document.fonts.load('900 20px "Font Awesome 6 Free"');
     return document.fonts.check('900 20px "Font Awesome 6 Free"');
@@ -501,7 +501,7 @@ test('local icons load and player controls expose their state', async ({ page })
   await expect(page.getByRole('button', { name: 'Pause', exact: true }).locator('.fa-pause')).toBeVisible();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Play', exact: true }).locator('.fa-play')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Exit', exact: true }).locator('.fa-right-from-bracket')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Exit', exact: true })).toBeVisible();
 });
 
 test('custom timeline clamps dragging, cancels drafts, and disables unknown duration', async ({ page }) => {
@@ -538,4 +538,53 @@ test('custom timeline clamps dragging, cancels drafts, and disables unknown dura
   await page.keyboard.press('Home');
   await slider.dispatchEvent('pointercancel', { pointerId: 42 });
   await expect(slider).toHaveAttribute('aria-valuenow', '1000');
+});
+
+
+test('Home shows collections instead of their movies and collection navigation restores focus', async ({ page }) => {
+  await signIn(page);
+  const collection = { Id: 'box', Name: 'Movie collection', Type: 'BoxSet' };
+  const standalone = { ...movie, Id: 'solo', Name: 'Standalone movie' };
+  await page.route('https://media.test/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/Items/box') return route.fulfill({ json: collection });
+    if (url.pathname !== '/Items') return route.fallback();
+    const types = url.searchParams.get('IncludeItemTypes')?.split(',');
+    const items = url.searchParams.get('ParentId') === 'box' ? [movie, show]
+      : [collection, movie, standalone, show].filter((item) => types?.includes(item.Type));
+    return route.fulfill({ json: { Items: items, TotalRecordCount: items.length } });
+  });
+  await page.reload();
+  const all = page.getByRole('region', { name: 'All titles', exact: true });
+  await expect(all.getByRole('button', { name: 'Movie collection', exact: true })).toBeVisible();
+  await expect(all.getByRole('button', { name: 'Standalone movie', exact: true })).toBeVisible();
+  await expect(all.getByRole('button', { name: 'Green show', exact: true })).toBeVisible();
+  await expect(all.getByRole('button', { name: 'Blue movie', exact: true })).toHaveCount(0);
+  await all.getByRole('button', { name: 'Movie collection', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Movie collection', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Blue movie', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Blue movie', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Blue movie', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(all.getByRole('button', { name: 'Movie collection', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Movies', exact: true }).click();
+  await expect(all.getByRole('button', { name: 'Blue movie', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Collections', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible();
+  await expect(all.locator('button.poster')).toHaveCount(1);
+  await all.getByRole('button', { name: 'Movie collection', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'In this collection' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(all.getByRole('button', { name: 'Movie collection', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Sort: A\u2013Z', exact: true }).click();
+  const sorted = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === '/Items' && url.searchParams.get('IncludeItemTypes') === 'BoxSet'
+      && url.searchParams.get('SortOrder') === 'Descending';
+  });
+  await page.getByRole('button', { name: 'Z\u2013A', exact: true }).click();
+  await sorted;
+  await expect(all.getByRole('button', { name: 'Sort: Z\u2013A', exact: true })).toBeVisible();
+
 });

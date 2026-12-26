@@ -43,3 +43,8 @@ Actual decoding, server conversion, and closing a packaged TV window still need 
 Set `hidePosterTitles: true` in `apps/web/src/config.ts` to hide visible poster labels,
 including episode series names and missing-art text. Screen-reader names remain available.
 Cursor movement and arrow keys share the same focus highlight.
+
+Home's All grid shows shows, collections, and movies outside collections. Opening a collection
+shows its contents; selecting a movie opens its details. Movies, search, and Continue watching
+still include individual movies. Collection membership and contents are read across all pages,
+with up to four collection requests in flight while the Home grid loads.

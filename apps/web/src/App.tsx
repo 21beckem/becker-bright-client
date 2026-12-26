@@ -24,6 +24,7 @@ export function App() {
   const sections: { id: Section; label: string; icon: string }[] = [
     { id: 'search', label: 'Search', icon: 'magnifying-glass' }, { id: 'home', label: 'Home', icon: 'house' },
     { id: 'movies', label: 'Movies', icon: 'film' }, { id: 'shows', label: 'Shows', icon: 'tv' },
+    { id: 'collections', label: 'Collections', icon: 'layer-group' },
     { id: 'settings', label: 'Settings', icon: 'gear' },
   ];
   navigator.setExitHandler(() => setConfirmation('exit'));

@@ -10,7 +10,7 @@ export interface SignedInContext { serverUrl: string; accessToken: string; userI
 /** portrait: tall posters. thumb: landscape thumbnails. */
 export type ImageStyle = 'portrait' | 'thumb';
 export type LibrarySort = 'title' | 'titleDescending' | 'releaseDate' | 'dateAdded' | 'genre';
-export type LibraryType = 'all' | 'movies' | 'shows';
+export type LibraryType = 'all' | 'movies' | 'shows' | 'collections';
 
 export interface MediaItem {
   id: string;
@@ -135,10 +135,25 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
     return (await listPage(path, parameters)).items;
   }
 
-  async function listCatalog(options: { type?: LibraryType; searchText?: string; sort?: LibrarySort } = {}) {
+  async function listAllPages(parameters: Record<string, string>): Promise<MediaItem[]> {
+    const items: MediaItem[] = [];
+    for (let start = 0; ; start += 200) {
+      const page = await listPage('/Items', { ...parameters, Limit: '200', EnableTotalRecordCount: 'true', StartIndex: String(start) });
+      items.push(...page.items);
+      if ((page.total !== undefined && start + 200 >= page.total) || (page.total === undefined && page.items.length < 200)) break;
+    }
+    return items;
+  }
+
+  const listCollectionItems = (collectionId: string) => listAllPages({
+    ParentId: collectionId, Recursive: 'false', CollapseBoxSetItems: 'false',
+    SortBy: 'SortName', SortOrder: 'Ascending', Fields: 'Overview,Genres', EnableUserData: 'true',
+  });
+
+  async function listCatalog(options: { type?: LibraryType; searchText?: string; sort?: LibrarySort; groupCollections?: boolean } = {}) {
     const { type = 'all', searchText = '', sort = 'title' } = options;
     const parameters: Record<string, string> = {
-      IncludeItemTypes: type === 'movies' ? 'Movie' : type === 'shows' ? 'Series' : 'Movie,Series,MusicVideo,Video',
+      IncludeItemTypes: type === 'movies' ? 'Movie' : type === 'shows' ? 'Series' : type === 'collections' ? 'BoxSet' : 'Movie,Series,MusicVideo,Video',
       Recursive: 'true', SortBy: sort === 'releaseDate' ? 'PremiereDate,SortName'
         : sort === 'dateAdded' ? 'DateCreated,SortName' : 'SortName',
       SortOrder: ['releaseDate', 'dateAdded', 'titleDescending'].includes(sort) ? 'Descending' : 'Ascending',
@@ -148,12 +163,26 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
       parameters.SearchTerm = searchText;
       if (type === 'all') parameters.IncludeItemTypes += ',Episode';
     }
-    const items: MediaItem[] = [];
-    // Fetch every page: the All grid must not silently stop at the first 100 titles.
-    for (let start = 0; ; start += 200) {
-      const page = await listPage('/Items', { ...parameters, StartIndex: String(start) });
-      items.push(...page.items);
-      if ((page.total !== undefined && start + 200 >= page.total) || (page.total === undefined && page.items.length < 200)) break;
+    const grouped = type === 'all' && options.groupCollections && !searchText;
+    if (grouped) {
+      parameters.IncludeItemTypes = 'Movie,Series,BoxSet';
+      parameters.CollapseBoxSetItems = 'false';
+    }
+    let items = await listAllPages(parameters);
+    if (grouped) {
+      const collections = items.filter((item) => item.type === 'BoxSet');
+      const collectedMovies = new Set<string>();
+      // Bound concurrency for large libraries and preserve the server's global sort order.
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(4, collections.length) }, async () => {
+        while (next < collections.length) {
+          const collection = collections[next++]!;
+          for (const member of await listCollectionItems(collection.id)) {
+            if (member.type === 'Movie') collectedMovies.add(member.id);
+          }
+        }
+      }));
+      items = items.filter((item) => item.type !== 'Movie' || !collectedMovies.has(item.id));
     }
     if (sort === 'genre') items.sort((a, b) => (a.genres[0] ?? '\uffff').localeCompare(b.genres[0] ?? '\uffff') || a.title.localeCompare(b.title));
     return items;
@@ -161,6 +190,7 @@ export function createMediaServices(platform: Platform, requireSignedIn: () => S
 
   const library = {
     listCatalog,
+    listCollectionItems,
     listMovies: (searchText = '') => listCatalog({ type: 'movies', searchText }),
     listShows: (searchText = '') => listCatalog({ type: 'shows', searchText }),
     // The user-specific route also works on servers predating the newer resume routes.

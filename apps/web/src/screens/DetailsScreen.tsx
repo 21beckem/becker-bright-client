@@ -15,7 +15,8 @@ export function DetailsScreen(props: {
     const item = (requested.type === 'Season' || requested.type === 'Episode') && requested.seriesId
       ? await library.getItemDetails(requested.seriesId) : requested;
     const seasons = item.type === 'Series' ? await library.listSeasons(item.id) : [];
-    return { item, seasons };
+    const members = item.type === 'BoxSet' ? await library.listCollectionItems(item.id) : [];
+    return { item, seasons, members };
   });
   const isPlayable = (item: MediaItem) => ['Movie', 'Episode', 'MusicVideo', 'Video'].includes(item.type);
   const facts = (item: MediaItem) => [item.year, item.officialRating,
@@ -82,6 +83,12 @@ export function DetailsScreen(props: {
               </div>
             </div>
           </div>
+          <Show when={loaded().item.type === 'BoxSet'}>
+            <div class="season-rows">
+              <h2>In this collection</h2>
+              <PosterGrid items={loaded().members} navigator={props.navigator} focusFirst focusPrefix="collection-" />
+            </div>
+          </Show>
           <Show when={loaded().item.type === 'Series'}>
             <div class="season-rows" aria-label="Seasons">
               <For each={loaded().seasons} fallback={<p>No seasons available.</p>}>{(season, index) =>

@@ -16,7 +16,7 @@ export function CatalogGrid(props: { jellyfin: ReturnType<typeof createJellyfinC
   const [sort, setSort] = createSignal(props.navigator.libraryState.sorts[stateKey]);
   const [sortOpen, setSortOpen] = createSignal(false);
   const [resetFocus, setResetFocus] = createSignal(false);
-  const [items, { refetch }] = createResource(sort, (value) => props.jellyfin.library.listCatalog({ type: props.type, sort: value }));
+  const [items, { refetch }] = createResource(sort, (value) => props.jellyfin.library.listCatalog({ type: props.type, sort: value, groupCollections: props.type === 'all' }));
   return <section aria-label="All titles">
     <header class="section-heading">
       <h2>All</h2>
