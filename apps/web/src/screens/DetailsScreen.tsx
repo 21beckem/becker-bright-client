@@ -35,6 +35,13 @@ export function DetailsScreen(props: {
       </Show>
     </section>;
   }
+  
+  const art = (item: MediaItem) => {
+    if (item.resumeSeconds > 0 && item.runtimeMinutes) {
+      return { class: 'art progress', style: `--progress: ${(item.resumeSeconds / (item.runtimeMinutes * 60)) * 100}%` };
+    }
+    return { class: 'art' };
+  };
 
   return <section class="title-page">
     <Show when={!details.error} fallback={<><p class="error">Could not load this title.</p><button onClick={() => refetch()}>Try again</button></>}>
@@ -43,7 +50,11 @@ export function DetailsScreen(props: {
           <div class="title-summary">
             {/* <button class="secondary" data-focus-key="details-back" onClick={props.navigator.back}>Back</button> */}
             <div class="details">
-              <Show when={loaded().item.imageUrl}><img src={loaded().item.imageUrl} alt="" /></Show>
+              <Show when={loaded().item.imageUrl}>
+                <div {...art(loaded().item)}>
+                  <img src={loaded().item.imageUrl} alt="" />
+                </div>
+              </Show>
               <div>
                 <h1>{loaded().item.title}</h1>
                 <Show when={selectedEpisode()} fallback={

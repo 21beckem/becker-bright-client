@@ -1,9 +1,32 @@
 import { focusAndScroll } from './focusScroll';
 /** Moves focus to the nearest control in the direction of the pressed arrow. */
 export function enableRemoteNavigation(): void {
+  let lastContentControl: HTMLElement | undefined;
+  let menuOrigin: HTMLElement | undefined;
+  document.addEventListener('focusin', (event) => {
+    const control = event.target as HTMLElement;
+    if (control.closest('.sidebar')) {
+      if (!(event.relatedTarget as HTMLElement | null)?.closest('.sidebar')) menuOrigin = lastContentControl;
+    } else if (control.matches('button, input') && !control.closest('.player, [role="dialog"]')) {
+      lastContentControl = control;
+    }
+  });
+
+  function firstInOriginRow(origin: HTMLElement): HTMLElement {
+    const row = origin.closest('.media-row, .grid, .keyboard, [data-focus-row]');
+    if (!row) return origin;
+    const top = origin.getBoundingClientRect().top;
+    const peers = Array.from(row.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)'))
+      .filter((peer) => peer.getClientRects().length && (row.matches('.media-row') || Math.abs(peer.getBoundingClientRect().top - top) < 2));
+    return peers.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)[0] ?? origin;
+  }
   // Pointer movement and remote navigation share the browser's single focus state.
+  let pointerX: number | undefined;
+  let pointerY: number | undefined;
   document.addEventListener('pointermove', (event) => {
-    if (event.pointerType === 'touch' || (event.movementX === 0 && event.movementY === 0)) return;
+    if (event.pointerType === 'touch' || (event.clientX === pointerX && event.clientY === pointerY)) return;
+    pointerX = event.clientX;
+    pointerY = event.clientY;
     const control = (event.target as Element | null)?.closest<HTMLElement>('button:not(:disabled), input:not(:disabled)');
     if (!control || control === document.activeElement || control.closest('[hidden], [inert]')) return;
     const dialog = document.querySelector('[role="dialog"]');
@@ -31,6 +54,13 @@ export function enableRemoteNavigation(): void {
 
     const from = focused.getBoundingClientRect();
     const inSidebar = !!focused.closest('.sidebar');
+    if (inSidebar && x > 0) {
+      const origin = menuOrigin?.isConnected ? menuOrigin : lastContentControl?.isConnected ? lastContentControl : undefined;
+      if (origin && controls.includes(origin)) {
+        focusAndScroll(firstInOriginRow(origin));
+        return;
+      }
+    }
     const hasContentToLeft = x < 0 && !inSidebar && controls.some((control) => {
       if (control.closest('.sidebar')) return false;
       const bounds = control.getBoundingClientRect();

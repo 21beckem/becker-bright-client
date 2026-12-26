@@ -440,3 +440,47 @@ test('hidePosterTitles removes visible labels but preserves accessible names', a
   await expect(page.locator('[data-focus-key="all-m"]')).toHaveText('');
   await expect(page.locator('[data-focus-key="all-m"]')).toHaveAccessibleName('Blue movie');
 });
+
+test('Right from the menu restores the first item of the content row it was entered from', async ({ page }) => {
+  await signIn(page, { largeLibrary: true });
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  const first = page.locator('[data-focus-key="resume-m"]');
+  await first.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await expect(first).toBeFocused();
+  await expect(nav).not.toHaveClass(/expanded/);
+
+  const grid = page.getByRole('region', { name: 'All titles' }).locator('.grid');
+  const rowKeys = await grid.locator('button.poster').evaluateAll((items) => {
+    const firstTop = items[0].getBoundingClientRect().top;
+    const row = items.filter((item) => item.getBoundingClientRect().top > firstTop + 2);
+    const top = row[0].getBoundingClientRect().top;
+    return row.filter((item) => Math.abs(item.getBoundingClientRect().top - top) < 2)
+      .map((item) => (item as HTMLElement).dataset.focusKey!);
+  });
+  const leftmost = page.locator(`[data-focus-key="${rowKeys[0]}"]`);
+  await leftmost.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(nav).toHaveClass(/expanded/);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowRight');
+  await expect(leftmost).toBeFocused();
+
+  // Cursor entry can originate in the middle of a row, but Right still returns to its first item.
+  await page.locator(`[data-focus-key="${rowKeys[1]}"]`).focus();
+  await nav.getByRole('button', { name: 'Settings', exact: true }).hover();
+  await expect(nav.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(leftmost).toBeFocused();
+  await expect(nav).not.toHaveClass(/expanded/);
+
+  // Changing pages discards the old row's detached controls.
+  await page.getByRole('button', { name: 'Shows', exact: true }).click();
+  await expect(page.locator('[data-focus-key="all-s"]')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[data-focus-key="all-s"]')).toBeFocused();
+});

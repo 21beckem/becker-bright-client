@@ -21,6 +21,12 @@ export function PosterGrid(props: {
   resetFocus?: boolean;
   onItemFocus?(item: MediaItem): void; onSelect?(item: MediaItem): void;
 }) {
+  const art = (item: MediaItem) => {
+    if (item.resumeSeconds > 0 && item.runtimeMinutes) {
+      return { class: 'art progress', style: `--progress: ${(item.resumeSeconds / (item.runtimeMinutes * 60)) * 100}%` };
+    }
+    return { class: 'art' };
+  };
   return (
     <div classList={{ grid: !props.row, 'media-row': props.row }}>
       <For each={props.items} fallback={<p>Nothing found.</p>}>
@@ -32,7 +38,8 @@ export function PosterGrid(props: {
               !!(props.focusFirst || props.resetFocus) && index() === 0, props.resetFocus)}
             onFocus={() => props.onItemFocus?.(item)}
             onClick={() => props.onSelect ? props.onSelect(item) : props.navigator.push({ name: 'details', itemId: item.type === 'Episode' && item.seriesId ? item.seriesId : item.id })}>
-            <span class="art">
+            <span
+              {...art(item)}>
               <Show when={item.imageUrl} fallback={config.hidePosterTitles ? undefined : item.title}>
                 <img src={item.imageUrl} alt="" loading="lazy" />
               </Show>
@@ -40,9 +47,6 @@ export function PosterGrid(props: {
             <Show when={!config.hidePosterTitles}>
               <span>{item.type === 'Episode' ? `${item.episodeNumber ?? ''}. ` : ''}{item.title}</span>
               <Show when={item.seriesTitle}><small>{item.seriesTitle}</small></Show>
-            </Show>
-            <Show when={item.resumeSeconds > 0 && item.runtimeMinutes}>
-              <progress aria-label="Watch progress" max={(item.runtimeMinutes ?? 1) * 60} value={item.resumeSeconds} />
             </Show>
           </button>
         )}

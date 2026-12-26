@@ -35,7 +35,21 @@ button.poster { display: flex; flex-direction: column; gap: .3em; min-width: 0; 
 .poster > span:not(.art) { padding: .1em .25em; }
 .poster small { padding: 0 .25em; }
 .poster progress { width: 100%; height: .25em; accent-color: var(--focus); }
-.art { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; background: rgba(0,0,0,.15); }
+.art { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; background: rgba(0,0,0,.15); }
+.art.progress { --progress: 0%; }
+.art.progress::before, .art.progress::after {
+  position: absolute;
+  content: '';
+  pointer-events: none;
+}
+.art.progress::after {
+  left: 0; right: calc(100% - var(--progress)); bottom: 0; height: 3px;
+  background: var(--focus);
+}
+.art.progress::before {
+  right: 0; left: 0; bottom: 0; top: 0;
+  background: linear-gradient(to top, rgb(0, 0, 0) 3px, transparent 20%);
+}
 .art img { width: 100%; height: 100%; object-fit: cover; }
 .thumb .grid { grid-template-columns: repeat(auto-fill, minmax(12em, 1fr)); }
 .thumb .media-row .poster, .media-row .poster.episode { width: 15em; flex-basis: 15em; }
@@ -50,7 +64,7 @@ button.poster { display: flex; flex-direction: column; gap: .3em; min-width: 0; 
 .title-summary { flex-shrink: 0; }
 .details { display: flex; gap: 2em; margin-bottom: 1em; min-width: 0; }
 .details > img { width: 9em; height: 13.5em; object-fit: cover; flex-shrink: 0; }
-.thumb .details > img { width: 28%; max-width: 24em; height: auto; aspect-ratio: 16 / 9; align-self: start; }
+.thumb .details > .art { width: 28%; max-width: 24em; height: auto; aspect-ratio: 16 / 9; align-self: start; }
 .details > div { min-width: 0; flex: 1; }
 .details h1 { font-size: 1.8em; margin-bottom: .4em; }
 .details p { margin: .4em 0; }
