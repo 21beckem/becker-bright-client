@@ -1,8 +1,8 @@
 import { For } from 'solid-js';
 
 /** Real text glyphs receive light; the play triangle anchors the single source. */
-export function BrandWordmark() {
-  return <div class="splash-brand">
+export function BrandWordmark(props: { mode: 'splash' | 'auth' | 'docked' }) {
+  return <div class="splash-brand" classList={{ 'brand-splash': props.mode === 'splash', 'brand-auth': props.mode === 'auth', 'brand-docked': props.mode === 'docked' }}>
     <div class="wordmark" role="img" aria-label="Becker Bright">
       <div class="becker" aria-hidden="true">
         <For each={'BECKER'.split('')}>{(letter) => <span class="bb-glow" data-light="receives">{letter}</span>}</For>

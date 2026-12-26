@@ -1,11 +1,12 @@
 import type { createJellyfinCore, MediaItem } from '@jellyfin-tv/core';
-import { createResource, Show } from 'solid-js';
+import { createEffect, createResource, createSignal, Show } from 'solid-js';
 import type { Navigator } from '../navigator';
 import { CatalogGrid } from './CatalogGrid';
 import { PosterGrid } from './PosterGrid';
 
-function HomeRow(props: { title: string; load(): Promise<MediaItem[]>; navigator: Navigator; prefix: string; resume?: boolean }) {
+function HomeRow(props: { title: string; load(): Promise<MediaItem[]>; navigator: Navigator; prefix: string; resume?: boolean; onSettled(ready: boolean): void }) {
   const [items, { refetch }] = createResource(props.load);
+  createEffect(() => props.onSettled(!items.loading));
   return <section aria-label={props.title}>
     <h2>{props.title}</h2>
     <Show when={!items.loading} fallback={<p role="status">Loading…</p>}>
@@ -19,10 +20,12 @@ function HomeRow(props: { title: string; load(): Promise<MediaItem[]>; navigator
   </section>;
 }
 
-export function HomeScreen(props: { jellyfin: ReturnType<typeof createJellyfinCore>; navigator: Navigator }) {
+export function HomeScreen(props: { jellyfin: ReturnType<typeof createJellyfinCore>; navigator: Navigator; onReady?(ready: boolean): void }) {
+  const [resumeReady, setResumeReady] = createSignal(false);
+  const [catalogReady, setCatalogReady] = createSignal(false);
+  createEffect(() => props.onReady?.(resumeReady() && catalogReady()));
   return <>
-    <HomeRow title="Continue watching" load={props.jellyfin.library.listContinueWatching} navigator={props.navigator} prefix="resume-" resume />
-    {/* <HomeRow title="Suggested" load={props.jellyfin.library.listSuggested} navigator={props.navigator} prefix="suggested-" /> */}
-    <CatalogGrid {...props} type="all" />
+    <HomeRow title="Continue watching" load={props.jellyfin.library.listContinueWatching} navigator={props.navigator} prefix="resume-" resume onSettled={setResumeReady} />
+    <CatalogGrid {...props} type="all" onSettled={setCatalogReady} />
   </>;
 }

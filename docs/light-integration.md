@@ -12,6 +12,17 @@ animation, and focus-follow enabled. Use `translucent: 'both' | 'tint' | 'dim-bl
 to compare glass modes. The client initializes with `persist: false`, so the prototype's
 `bb-light-config-v1` localStorage entry is neither read nor written. No settings UI was added.
 
+Startup and navigation options live alongside `light` in the same config:
+
+- `splashHoldMilliseconds: 1000`: additional delay after both Home resources and initially
+  visible artwork settle. Pagination and collection lookups are included in catalog readiness;
+  offscreen artwork remains lazy. Failed images and failed/empty grids count as settled.
+- `splashTransitionMilliseconds: 900`: entrance duration. The same wordmark DOM moves from
+  the splash to the top-center Home header. Content/navigation slide up while the status
+  capsule slides down. Reduced motion skips these animations, retaining the configured hold.
+- `arrowScrollBehavior: 'jump' | 'smooth'`: arrow-key scrolling only, default `jump`.
+  Route restoration remains immediate; reduced motion always jumps.
+
 ## Files and hooks
 
 | File under `apps/web/` | Purpose |
@@ -19,8 +30,11 @@ to compare glass modes. The client initializes with `persist: false`, so the pro
 | `index.html` | Decorative, initially hidden canvases before and after the app root; branded page title. |
 | `src/config.ts` | Typed lighting options, including the off switch. |
 | `src/main.tsx` | Loads the companion CSS after the original stylesheet. |
-| `src/App.tsx` | Installs/cleans up the integration once, derives splash/browsing/player state from the real session and screen stack, renders the brand and clock capsule, marks glass navigation and receiving nav buttons. |
-| `src/light/integration.ts` | Focus listeners use the existing browser focus without moving it; top-left source with fixed fallback, triangle source on auth screens, player pause/resume, hides layers during playback, cleanup. Dialog focus preserves the existing source. |
+| `src/App.tsx` | Installs/cleans up the integration once, derives splash/browsing/player state, keeps Home mounted but inert during loading/hold, orchestrates the entrance, focuses the first option without scrolling toward temporary animation transforms. |
+| `src/homeArtwork.ts` | Cancellable wait for first-screen Home artwork; errors settle and offscreen images remain lazy. |
+| `src/screens/HomeScreen.tsx`, `src/screens/CatalogGrid.tsx`, `src/screens/LibraryScreen.tsx` | Report Home resource readiness; Sort receives light on its visible button. |
+| `src/focusScroll.ts`, `src/remoteNavigation.ts` | Explicit scroll behavior for arrow-driven focus, preserving immediate route restoration and reduced-motion preferences. |
+| `src/light/integration.ts` | Focus listeners use existing browser focus without moving it; every button/input/slider follows the top-left recipe, including Sort and dialog buttons. Triangle source during the splash/auth, player pause/resume, hidden playback layers, cleanup. |
 | `src/light/types.ts` | TypeScript API/config declarations for the classic-script engine. |
 | `src/light/light-engine.js` | Supplied rounded-rectangle WebGL/Canvas2D engine with targeted lifecycle and pause fixes described below. |
 | `src/light/bb-light.css` | Supplied canvas, glass, rim, sheen, glow and palette helpers. |
@@ -33,8 +47,9 @@ to compare glass modes. The client initializes with `persist: false`, so the pro
 | `public/webfonts/Montserrat-Variable.ttf`, `Montserrat-OFL.txt` | Self-hosted font and license from the [Google Fonts Montserrat source](https://github.com/google/fonts/tree/main/ofl/montserrat). |
 | `tests/tv.spec.ts`, `tests/fixtures.ts`, `tests/light.spec.ts` | Existing regression coverage, extracted shared mock fixtures with pagination, plus rendering, configuration, player suspension, auth, reduced motion, visibility, large-library, disabled-engine, and unavailable-WebGL checks. |
 
-The custom navigator, remote navigation, focus scrolling, media API/core, player component,
-and Settings UI do not require changes. Home still uses actual resume/catalog results;
+The custom navigator, media API/core, player component, and Settings UI remain unchanged.
+Remote navigation adds configurable scrolling without changing directional selection.
+Home still uses actual resume/catalog results;
 search, collections, movies, shows, episode rows, and details share the same lighting path.
 
 ## Engine changes from the handoff
@@ -50,6 +65,9 @@ search, collections, movies, shows, episode rows, and details share the same lig
 - Still frames refresh on scroll. Reduced-motion users get a fixed source with no drift,
   including on browsers using the older media-query listener API. Initially hidden tabs pause.
 - Disconnected source elements resolve to the fixed fallback point.
+- Targets inside `data-light-hidden` containers are excluded while Home loads behind the
+  splash, so unrevealed cards cannot cast shadows over the splash rays. Once revealed,
+  normal per-frame geometry follows the entrance transforms.
 
 Rounded-rectangle shadow math, soft penumbra, three translucent modes, one-light design,
 presets, receiver smoothing across rescans, viewport filtering, and the 32-occluder cap remain.
@@ -64,9 +82,9 @@ Run `npm test` for the core and browser regression suites, and
 WebGL in the installed Edge channel on Windows. Visual checks should use real Jellyfin
 artwork or temporary mocked art, never the prototype's fake library as application data.
 
-Implementation verification: 12 core tests and all 28 browser tests passed. Four relevant
-rendering/details tests passed again after the final details-art overlay adjustment. The
-production build passed, including the bundled font and relative asset URLs; Vite retains
-the existing large-chunk advisory. Login, Home, and expanded-navigation screenshots were
-opened and inspected. The playback test instruments actual WebGL draw calls and verifies
-zero draws during source/config/resize updates while the player is open.
+Coverage includes delayed grids and artwork, configured hold timing, persistent logo DOM,
+the three entrance animations, first-option focus without page scrolling, error/empty-grid
+recovery, Sort/dialog focus-follow, and smooth/jump/reduced-motion scrolling. The playback
+test instruments actual WebGL draw calls and verifies zero draws during source/config/resize
+updates while the player is open. Loading-splash, entrance, and docked-Home screenshots
+were opened and inspected. Vite retains the existing large-chunk advisory.

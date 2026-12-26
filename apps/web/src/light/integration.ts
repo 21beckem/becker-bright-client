@@ -16,9 +16,7 @@ export function installLight() {
 
   function followFocus() {
     if (disposed || splash || playback) return;
-    // Dialogs retain the source behind them; opening a dialog must not restart the light.
-    if (document.activeElement?.closest('[role="dialog"]')) return;
-    const target = document.activeElement?.closest('.poster, .sidebar button, [data-focus-light]');
+    const target = document.activeElement?.closest('button:not(:disabled), input:not(:disabled), [role="slider"], [data-focus-light]');
     if (config.light.followFocus && target) {
       const rem = parseFloat(getComputedStyle(root).fontSize) || 16;
       engine.setSource({ el: target, at: [0, 0], offset: [-0.55 * rem, -0.55 * rem] });

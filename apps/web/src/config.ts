@@ -4,6 +4,9 @@ import type { LightConfig } from './light/types';
 export const config: {
   imageStyle: ImageStyle;
   hidePosterTitles: boolean;
+  splashHoldMilliseconds: number;
+  splashTransitionMilliseconds: number;
+  arrowScrollBehavior: 'jump' | 'smooth';
   light: LightConfig & { enabled: boolean };
   playerOverlayTimeoutMilliseconds: number;
   seekSeconds: number;
@@ -14,6 +17,9 @@ export const config: {
 } = {
   imageStyle: 'thumb', // or 'portrait'
   hidePosterTitles: true,
+  splashHoldMilliseconds: 2500, // extra time after Home's grids and visible artwork settle
+  splashTransitionMilliseconds: 900,
+  arrowScrollBehavior: 'smooth', // 'smooth' animates scrolling caused by arrow keys
   // Lighting is configured here, never by saved Light Lab settings or a settings UI.
   light: {
     enabled: true,

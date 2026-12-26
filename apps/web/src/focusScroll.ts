@@ -1,5 +1,5 @@
 /** Center focus within each scrolling container; expose headings and padding at its edges. */
-export function focusAndScroll(element: HTMLElement): void {
+export function focusAndScroll(element: HTMLElement, options: { behavior?: ScrollBehavior } = {}): void {
   element.focus({ preventScroll: true });
   if (element.closest('.sidebar, .player, [role="dialog"]')) return;
   const root = document.scrollingElement as HTMLElement;
@@ -22,6 +22,6 @@ export function focusAndScroll(element: HTMLElement): void {
     if (vertical) top = !bounds.some((peer) => peer.bottom <= box.top - 1) ? 0
       : !bounds.some((peer) => peer.top >= box.bottom + 1) ? container.scrollHeight
       : top + box.top + box.height / 2 - viewport.top - viewport.height / 2;
-    container.scrollTo({ left, top, behavior: 'auto' });
+    container.scrollTo({ left, top, behavior: options.behavior ?? 'auto' });
   }
 }

@@ -226,29 +226,41 @@ button.poster { display: flex; flex-direction: column; gap: .3em; min-width: 0; 
 
 /* The same wordmark is the restoring splash and the login/server masthead. */
 .bb-enabled main.auth-layout { min-height: 100vh; padding: 3rem 6vw; display: flex; flex-direction: column; align-items: center; }
+.auth-layout .view-content { width: min(100%, 36rem); }
 .auth-layout > form, .auth-layout > section { width: min(100%, 36rem); }
 .auth-layout > h1, .auth-layout > p { text-align: center; }
 .auth-layout h1 { font-size: 1.5em; }
 .auth-layout > .error { max-width: 36rem; }
-.splash-brand { text-align: center; margin: 1rem 0 2rem; flex-shrink: 0; }
+.splash-brand {
+  position: fixed; z-index: 4; left: 50%; width: max-content; text-align: center;
+  transform-origin: top center; pointer-events: none;
+  transition: top var(--intro-duration) cubic-bezier(.2,.8,.2,1), transform var(--intro-duration) cubic-bezier(.2,.8,.2,1);
+}
+.brand-splash { top: 50vh; transform: translate(-50%, -50%); }
+.brand-auth { top: 3rem; transform: translateX(-50%) scale(.6); }
+.brand-docked { top: 1.1rem; transform: translateX(-50%) scale(.19); }
+.bb-enabled main.auth-layout:not(.restoring) { padding-top: max(17rem, 37vh); }
 .wordmark { user-select: none; }
 .wordmark .bb-glow { display: inline-block; }
-.becker { font-size: min(2.6vw, 4.6vh); font-weight: 500; letter-spacing: .55em; margin-right: -.55em; color: #dfebf8; line-height: 1; }
-.bright { font-size: min(7.2vw, 12.9vh); font-weight: 800; letter-spacing: .01em; color: #eef6ff; line-height: .95; margin-top: .02em; }
+.becker { font-size: min(4.3vw, 7.6vh); font-weight: 500; letter-spacing: .55em; margin-right: -.55em; color: #dfebf8; line-height: 1; }
+.bright { font-size: min(12vw, 21.5vh); font-weight: 800; letter-spacing: .01em; color: #eef6ff; line-height: .95; margin-top: .02em; }
 .letter-i { position: relative; width: .2em; height: .7em; margin: 0 .035em; vertical-align: baseline; }
 .letter-i .stem { position: absolute; left: 0; right: 0; bottom: 0; height: .49em; background: currentColor; }
 .letter-i .tri { position: absolute; left: 50%; top: 0; width: .19em; height: .19em; transform: translateX(-42%); background: #fff; clip-path: polygon(0 0,100% 50%,0 100%); }
-.tagline { font-size: .75rem; letter-spacing: .12em; color: #e6f0fb; font-weight: 500; margin: 1.7rem 0 0; }
+.tagline { position: absolute; top: 100%; width: 100%; font-size: 1.2rem; letter-spacing: .12em; color: #e6f0fb; font-weight: 500; margin: 2.5rem 0 0; transition: opacity var(--intro-duration); }
+.brand-splash .tagline { margin-top: 14vh; }
+.brand-docked .tagline { opacity: 0; }
 .bb-enabled main.restoring { justify-content: center; }
-.restoring .splash-brand { margin-top: -4vh; }
-.restoring .becker { font-size: min(4.3vw, 7.6vh); }
-.restoring .bright { font-size: min(12vw, 21.5vh); }
-.restoring .tagline { position: absolute; bottom: 11vh; left: 0; right: 0; font-size: min(1.45vw, 2.6vh); }
-.restoring > p { font-size: .8rem; }
+.restoring > p { position: fixed; bottom: 4vh; font-size: .8rem; }
+.intro-loading .browse-content, .intro-loading .browse-chrome { visibility: hidden; pointer-events: none; }
+.intro-entering .browse-content { animation: browse-enter var(--intro-duration) cubic-bezier(.2,.8,.2,1) both; }
+.intro-entering .sidebar { animation: nav-enter var(--intro-duration) cubic-bezier(.2,.8,.2,1) both; }
+.intro-entering .status-capsule { animation: status-enter var(--intro-duration) cubic-bezier(.2,.8,.2,1) both; }
+@keyframes browse-enter { from { transform: translateY(100vh); } to { transform: translateY(0); } }
+@keyframes nav-enter { from { transform: translateY(calc(100vh - 50%)); } to { transform: translateY(-50%); } }
+@keyframes status-enter { from { transform: translateY(calc(-100% - 2rem)); } to { transform: translateY(0); } }
 @media (max-width: 800px) {
   .status-capsule { top: 1rem; right: 1rem; gap: .7rem; font-size: 1rem; }
-  .auth-layout .becker { font-size: 5vw; }
-  .auth-layout .bright { font-size: 14vw; }
 }
 @media (prefers-reduced-motion: reduce) {
   .bb-enabled *, .bb-enabled *::before, .bb-enabled *::after { transition: none !important; animation: none !important; }

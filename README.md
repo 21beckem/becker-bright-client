@@ -54,6 +54,17 @@ and Quick Connect share a Montserrat wordmark whose play triangle anchors the li
 The clock/network capsule has no avatar or keyboard focus stop. The existing collapsing
 navigation, server data, title visibility, and playback controls retain their behavior.
 
+The intro waits for both Home grids (including catalog/collection pagination) and the
+first screen's artwork to finish loading, then holds for `splashHoldMilliseconds`
+(default 1000) in `apps/web/src/config.ts`. Empty/error results also settle, allowing
+the viewer to reach retry controls. `splashTransitionMilliseconds` (default 900) controls
+the wordmark's move into the Home header, grids/navigation rising from below, and clock
+capsule entering from above. Reduced motion skips the entrance animation.
+
+Set `arrowScrollBehavior: 'jump' | 'smooth'` in the same config to choose arrow-key
+scrolling (default `jump`). Pointer focus stays in place, and route/focus restoration
+still jumps immediately. Reduced motion overrides smooth scrolling.
+
 Configure lighting in `apps/web/src/config.ts` under `light`: `enabled`, `fpsCap`,
 `renderScale`, `translucent` (`both`, `tint`, `dim-blur`), `softness`, `intensity`,
 `flare`, `motion`, and `followFocus`. These values take precedence over any saved

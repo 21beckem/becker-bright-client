@@ -9,11 +9,12 @@ import { SearchScreen } from './SearchScreen';
 export function LibraryScreen(props: {
   jellyfin: ReturnType<typeof createJellyfinCore>; navigator: Navigator; section: Section;
   userName: string; serverName: string; onSignOut(): void;
+  onHomeReady?(ready: boolean): void;
 }) {
   return <section class="screen-content">
     <h1>{props.section === 'home' ? 'Home' : props.section === 'movies' ? 'Movies' : props.section === 'shows' ? 'Shows' : props.section === 'collections' ? 'Collections' : props.section === 'search' ? 'Search' : 'Settings'}</h1>
     <Switch>
-      <Match when={props.section === 'home'}><HomeScreen jellyfin={props.jellyfin} navigator={props.navigator} /></Match>
+      <Match when={props.section === 'home'}><HomeScreen jellyfin={props.jellyfin} navigator={props.navigator} onReady={props.onHomeReady} /></Match>
       <Match when={props.section === 'movies'}><CatalogGrid jellyfin={props.jellyfin} navigator={props.navigator} type="movies" /></Match>
       <Match when={props.section === 'shows'}><CatalogGrid jellyfin={props.jellyfin} navigator={props.navigator} type="shows" /></Match>
       <Match when={props.section === 'collections'}><CatalogGrid jellyfin={props.jellyfin} navigator={props.navigator} type="collections" /></Match>

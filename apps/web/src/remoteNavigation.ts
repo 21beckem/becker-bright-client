@@ -1,6 +1,11 @@
 import { focusAndScroll } from './focusScroll';
+import { config } from './config';
 /** Moves focus to the nearest control in the direction of the pressed arrow. */
 export function enableRemoteNavigation(): void {
+  function focusFromArrow(element: HTMLElement): void {
+    const smooth = config.arrowScrollBehavior === 'smooth' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    focusAndScroll(element, { behavior: smooth ? 'smooth' : 'auto' });
+  }
   let lastContentControl: HTMLElement | undefined;
   let menuOrigin: HTMLElement | undefined;
   document.addEventListener('focusin', (event) => {
@@ -49,7 +54,9 @@ export function enableRemoteNavigation(): void {
       .filter((control) => control.getClientRects().length > 0 && !control.closest('[inert]'));
     event.preventDefault();
     if (!focused || !controls.includes(focused as HTMLElement)) {
-      return controls.find((control) => !control.closest('.sidebar'))?.focus();
+      const first = controls.find((control) => !control.closest('.sidebar'));
+      if (first) focusFromArrow(first);
+      return;
     }
 
     const from = focused.getBoundingClientRect();
@@ -57,7 +64,7 @@ export function enableRemoteNavigation(): void {
     if (inSidebar && x > 0) {
       const origin = menuOrigin?.isConnected ? menuOrigin : lastContentControl?.isConnected ? lastContentControl : undefined;
       if (origin && controls.includes(origin)) {
-        focusAndScroll(firstInOriginRow(origin));
+        focusFromArrow(firstInOriginRow(origin));
         return;
       }
     }
@@ -68,7 +75,7 @@ export function enableRemoteNavigation(): void {
     });
     if (x < 0 && !inSidebar && !hasContentToLeft) {
       const activeSection = controls.find((control) => control.matches('.sidebar [aria-current="page"]'));
-      if (activeSection) { focusAndScroll(activeSection); return; }
+      if (activeSection) { focusFromArrow(activeSection); return; }
     }
     let best: HTMLElement | undefined;
     let bestScore = Infinity;
@@ -99,7 +106,7 @@ export function enableRemoteNavigation(): void {
     if (y !== 0 && row && row !== focused.closest('[data-focus-row]')) {
       best = row.querySelector<HTMLElement>('[data-default-focus]') ?? best;
     }
-    if (best) focusAndScroll(best);
-    else focusAndScroll(focused as HTMLElement);
+    if (best) focusFromArrow(best);
+    else focusFromArrow(focused as HTMLElement);
   });
 }

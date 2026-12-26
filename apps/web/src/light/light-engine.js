@@ -529,7 +529,7 @@
     SOFT_CSS = 4 + 36 * S.cfg.softness;
     SPREAD = 0.04 + 0.4 * S.cfg.softness;
     S.targets.forEach(function (t) {
-      if (!t.vis) { t.rect = null; return; }
+      if (!t.vis || t.el.closest('[data-light-hidden]')) { t.rect = null; return; }
       var b = t.el.getBoundingClientRect();
       t.rect = (b.width < 1 || b.height < 1) ? null : b;
       if (t.rect && (t.opaque || t.translucent)) updateRadius(t, b);

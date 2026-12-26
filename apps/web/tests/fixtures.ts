@@ -7,7 +7,7 @@ export const episode = (id: string, season: number, number: number) => ({
   ParentIndexNumber: season, IndexNumber: number, Overview: `Overview of ${id}.`,
 });
 
-export async function signIn(page: Page, options: { largeLibrary?: boolean; convertedPlayback?: boolean; catalogSize?: number } = {}) {
+export async function signIn(page: Page, options: { largeLibrary?: boolean; convertedPlayback?: boolean; catalogSize?: number; beforeNavigate?(): Promise<void> } = {}) {
   await page.addInitScript(() => {
     localStorage.setItem('jellyfin-session', JSON.stringify({ serverUrl: 'https://media.test', serverName: 'Test server', accessToken: 'test-token' }));
     // Control loading events without fetching or playing an actual media file.
@@ -53,7 +53,9 @@ export async function signIn(page: Page, options: { largeLibrary?: boolean; conv
     };
     await route.fulfill({ json: body });
   });
+  await options.beforeNavigate?.();
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await expect(page.locator('main')).toHaveAttribute('data-intro', 'done', { timeout: 15000 });
 }
 

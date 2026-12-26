@@ -1,6 +1,43 @@
 import { test, expect } from '@playwright/test';
 import { signIn, movie, show, episode } from './fixtures';
 
+test('arrow scrolling supports smooth and jump modes, with reduced motion always jumping', async ({ page }) => {
+  await signIn(page, { largeLibrary: true });
+  await page.evaluate(async () => {
+    const { config } = await import('/src/config.ts');
+    config.arrowScrollBehavior = 'smooth';
+    const original = Element.prototype.scrollTo;
+    (window as Window & { scrollCalls: string[] }).scrollCalls = [];
+    Element.prototype.scrollTo = function (options: ScrollToOptions) {
+      (window as Window & { scrollCalls: string[] }).scrollCalls.push(options.behavior ?? 'auto');
+      original.call(this, options);
+    } as typeof original;
+  });
+  const row = page.getByRole('region', { name: 'Continue watching', exact: true }).locator('.media-row');
+  await page.locator('[data-focus-key="resume-m"]').focus();
+  for (let index = 0; index < 6; index++) await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => (window as Window & { scrollCalls: string[] }).scrollCalls)).toContain('smooth');
+  await expect.poll(() => row.evaluate((el) => {
+    const box = document.activeElement!.getBoundingClientRect(), viewport = el.getBoundingClientRect();
+    return Math.abs(box.left + box.width / 2 - viewport.left - viewport.width / 2);
+  })).toBeLessThan(2);
+  await page.evaluate(async () => {
+    const { config } = await import('/src/config.ts');
+    config.arrowScrollBehavior = 'jump';
+    (window as Window & { scrollCalls: string[] }).scrollCalls = [];
+  });
+  await page.keyboard.press('ArrowLeft');
+  expect(await page.evaluate(() => (window as Window & { scrollCalls: string[] }).scrollCalls.every((value) => value === 'auto'))).toBe(true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(async () => {
+    const { config } = await import('/src/config.ts');
+    config.arrowScrollBehavior = 'smooth';
+    (window as Window & { scrollCalls: string[] }).scrollCalls = [];
+  });
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => (window as Window & { scrollCalls: string[] }).scrollCalls.every((value) => value === 'auto'))).toBe(true);
+});
+
 test('mixed home rows, section Back behavior, safe exit focus, and browser Back', async ({ page }) => {
   await signIn(page);
   await expect(page.locator('[data-focus-key="resume-m"]')).toBeVisible();

@@ -83,6 +83,76 @@ test.describe('Becker Bright lighting', () => {
     expect(await page.evaluate(() => window.BBLight!.isPaused())).toBe(false);
   });
 
+  test('Sort and dialog buttons follow the same corner source as posters', async ({ page }) => {
+    await signIn(page);
+    const sort = page.locator('[data-focus-key="sort"]');
+    await sort.hover();
+    await expect(sort).toBeFocused();
+    await expect.poll(() => sort.evaluate((el) => parseFloat((el as HTMLElement).style.getPropertyValue('--li')))).toBeGreaterThan(.8);
+    await page.evaluate(() => {
+      const original = window.BBLight!.setSource;
+      window.BBLight!.setSource = (source) => {
+        document.documentElement.dataset.testLightTarget = 'el' in source ? source.el.textContent?.trim() : 'fixed';
+        original(source);
+      };
+    });
+    await sort.click();
+    await page.getByRole('button', { name: 'Z–A', exact: true }).hover();
+    await expect(page.locator('html')).toHaveAttribute('data-test-light-target', 'Z–A');
+  });
+
+  test('Home waits for every grid and visible artwork, holds, then animates the existing logo into the header', async ({ page }) => {
+    let releaseResume!: () => void, releaseCatalog!: () => void, releaseArtwork!: () => void, artworkRequested!: () => void;
+    const resume = new Promise<void>((resolve) => { releaseResume = resolve; });
+    const catalog = new Promise<void>((resolve) => { releaseCatalog = resolve; });
+    const artwork = new Promise<void>((resolve) => { releaseArtwork = resolve; });
+    const requested = new Promise<void>((resolve) => { artworkRequested = resolve; });
+    const signingIn = signIn(page, { beforeNavigate: async () => {
+      await page.route('**/src/config.ts', async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: (await response.text()).replace('splashHoldMilliseconds: 1000', 'splashHoldMilliseconds: 300').replace('splashTransitionMilliseconds: 900', 'splashTransitionMilliseconds: 1400') });
+      });
+      await page.route('https://media.test/Users/u/Items/Resume?**', async (route) => { await resume; await route.fallback(); });
+      await page.route('https://media.test/Items?**', async (route) => { await catalog; await route.fallback(); });
+      await page.route('https://media.test/**/Images/**', async (route) => { artworkRequested(); await artwork; await route.fallback(); });
+    } });
+    await expect(page.locator('main.intro-loading .brand-splash')).toBeVisible();
+    await page.locator('.wordmark').evaluate((el) => el.setAttribute('data-same-logo', 'true'));
+    const initial = (await page.locator('.wordmark').boundingBox())!;
+    releaseResume();
+    await expect(page.locator('main')).toHaveAttribute('data-intro', 'loading');
+    await expect(page.getByRole('button', { name: 'Home', exact: true })).toBeHidden();
+    releaseCatalog();
+    await requested;
+    await page.waitForTimeout(450); // longer than the configured hold: artwork must still keep the splash up
+    await expect(page.locator('main')).toHaveAttribute('data-intro', 'loading');
+    const releasedAt = Date.now();
+    releaseArtwork();
+    await expect(page.locator('main')).toHaveAttribute('data-intro', 'entering');
+    expect(Date.now() - releasedAt).toBeGreaterThanOrEqual(280);
+    expect(await page.locator('.browse-content').evaluate((el) => getComputedStyle(el).animationName)).toBe('browse-enter');
+    expect(await page.locator('.sidebar').evaluate((el) => getComputedStyle(el).animationName)).toBe('nav-enter');
+    expect(await page.locator('.status-capsule').evaluate((el) => getComputedStyle(el).animationName)).toBe('status-enter');
+    await signingIn;
+    await expect(page.locator('.brand-docked .wordmark')).toHaveAttribute('data-same-logo', 'true');
+    const docked = (await page.locator('.wordmark').boundingBox())!;
+    expect(docked.y).toBeLessThan(100);
+    expect(docked.width).toBeLessThan(initial.width / 2);
+    expect(Math.abs(docked.x + docked.width / 2 - 960)).toBeLessThan(2);
+    await expect(page.locator('[data-focus-key="resume-m"]')).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  });
+
+  test('failed or empty Home grids settle without trapping viewers on the splash', async ({ page }) => {
+    await signIn(page, { beforeNavigate: async () => {
+      await page.route('https://media.test/Items?**', (route) => route.fulfill({ status: 500 }));
+      await page.route('https://media.test/Users/u/Items/Resume?**', (route) => route.fulfill({ json: { Items: [] } }));
+    } });
+    await expect(page.getByText('Could not load titles.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+    await expect(page.locator('main')).toHaveAttribute('data-intro', 'done');
+  });
+
   test('reduced motion renders still frames, and hidden tabs retain independent pause reasons', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await signIn(page);

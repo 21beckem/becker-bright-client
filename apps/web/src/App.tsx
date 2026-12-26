@@ -1,6 +1,6 @@
 import { Icon } from "./components/Icon";
 import { createJellyfinCore, JellyfinError, QuickConnectAttempt, SessionState } from '@jellyfin-tv/core';
-import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from 'solid-js';
 import { createBrowserPlatform } from './platform/browserPlatform';
 import { config } from './config';
 import { createNavigator, Section } from './navigator';
@@ -14,6 +14,7 @@ import { SignInScreen } from './screens/SignInScreen';
 import { BrandWordmark } from './components/BrandWordmark';
 import { StatusPanel } from './components/StatusPanel';
 import { installLight } from './light/integration';
+import { waitForHomeArtwork } from './homeArtwork';
 
 export function App() {
   const jellyfin = createJellyfinCore(createBrowserPlatform(), { imageStyle: config.imageStyle });
@@ -24,6 +25,8 @@ export function App() {
   const navigator = createNavigator();
   const [isNavOpen, setIsNavOpen] = createSignal(false);
   const [confirmation, setConfirmation] = createSignal<'signOut' | 'exit'>();
+  const [intro, setIntro] = createSignal<'loading' | 'entering' | 'done'>(config.light.enabled ? 'loading' : 'done');
+  const [homeReady, setHomeReady] = createSignal(false);
   const sections: { id: Section; label: string; icon: string }[] = [
     { id: 'search', label: 'Search', icon: 'magnifying-glass' }, { id: 'home', label: 'Home', icon: 'house' },
     { id: 'movies', label: 'Movies', icon: 'film' }, { id: 'shows', label: 'Shows', icon: 'tv' },
@@ -32,14 +35,56 @@ export function App() {
   ];
   navigator.setExitHandler(() => setConfirmation('exit'));
   let currentAttempt: QuickConnectAttempt | undefined;
-  const showBrand = () => config.light.enabled && (isRestoring() || session().status !== 'signedIn' || navigator.current().name === 'server');
+  const authMode = () => isRestoring() || session().status !== 'signedIn' || navigator.current().name === 'server';
+  const loadingHome = createMemo(() => config.light.enabled && session().status === 'signedIn' && intro() === 'loading');
+  const showBrand = () => config.light.enabled && (authMode() || (navigator.current().name === 'library' && navigator.section() === 'home'));
+  const brandMode = () => isRestoring() || loadingHome() ? 'splash' : authMode() ? 'auth' : 'docked';
+
+  // Home mounts behind the splash, so readiness reflects the actual grids we will reveal.
+  createEffect(() => {
+    if (!loadingHome() || isRestoring() || !homeReady()) return;
+    const abort = new AbortController();
+    let timer: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      const content = document.querySelector<HTMLElement>('.screen-content');
+      if (!content) return;
+      void Promise.all([waitForHomeArtwork(content, abort.signal), document.fonts?.ready]).then(() => {
+        if (abort.signal.aborted) return;
+        timer = window.setTimeout(() => {
+          const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          setIntro(reduced || config.splashTransitionMilliseconds <= 0 ? 'done' : 'entering');
+        }, Math.max(0, config.splashHoldMilliseconds));
+      });
+    });
+    onCleanup(() => { abort.abort(); cancelAnimationFrame(frame); window.clearTimeout(timer); });
+  });
+
+  createEffect(() => {
+    if (intro() !== 'entering') return;
+    const timer = window.setTimeout(() => {
+      setIntro('done');
+      window.BBLight?.refresh();
+    }, Math.max(0, config.splashTransitionMilliseconds));
+    onCleanup(() => window.clearTimeout(timer));
+  });
+
+  onMount(() => {
+    const blockIntroInput = (event: KeyboardEvent) => {
+      if (loadingHome() && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' ', 'Tab'].includes(event.key)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    };
+    document.addEventListener('keydown', blockIntroInput, true);
+    onCleanup(() => document.removeEventListener('keydown', blockIntroInput, true));
+  });
 
   onMount(() => {
     if (!config.light.enabled) return;
     const light = installLight();
     createEffect(() => {
       const playing = session().status === 'signedIn' && navigator.current().name === 'player';
-      light.setScreen(playing ? 'player' : showBrand() ? 'splash' : 'home');
+      light.setScreen(playing ? 'player' : authMode() || loadingHome() ? 'splash' : 'home');
     });
     onCleanup(light.destroy);
   });
@@ -86,6 +131,10 @@ export function App() {
   createEffect((wasSignedIn: boolean) => {
     const isSignedIn = session().status === 'signedIn';
     if (wasSignedIn && !isSignedIn) navigator.reset();
+    if (!isSignedIn) {
+      setHomeReady(false);
+      setIntro(config.light.enabled ? 'loading' : 'done');
+    }
     return isSignedIn;
   }, false);
 
@@ -112,7 +161,7 @@ export function App() {
   createEffect(() => {
     const screen = navigator.current();
     setIsNavOpen(false);
-    if (session().status !== 'signedIn' || screen.name !== 'library') return;
+    if (session().status !== 'signedIn' || screen.name !== 'library' || loadingHome()) return;
     const remembered = navigator.rememberedFocusKey();
     const observer = new MutationObserver(focusScreen);
     function focusScreen() {
@@ -127,7 +176,9 @@ export function App() {
         ? content.querySelector<HTMLElement>('.keyboard button') : content.querySelector<HTMLElement>('.poster')) ?? controls[0];
       if (!target) return;
       observer.disconnect();
-      focusAndScroll(target);
+      // Entrance transforms are visual; do not scroll the page toward their temporary positions.
+      if (intro() === 'entering') target.focus({ preventScroll: true });
+      else focusAndScroll(target);
     }
     observer.observe(document.body, { childList: true, subtree: true });
     const timer = window.setTimeout(focusScreen);
@@ -135,10 +186,12 @@ export function App() {
   });
 
   return (
-    <main classList={{ thumb: config.imageStyle === 'thumb', 'tv-layout': session().status === 'signedIn' && navigator.current().name !== 'player', 'auth-layout': showBrand(), restoring: isRestoring() }}>
-      <Show when={showBrand()}><BrandWordmark /></Show>
+    <main data-intro={intro()} style={{ '--intro-duration': `${Math.max(0, config.splashTransitionMilliseconds)}ms` }}
+      classList={{ thumb: config.imageStyle === 'thumb', 'tv-layout': session().status === 'signedIn' && navigator.current().name !== 'player', 'auth-layout': config.light.enabled && authMode(), restoring: isRestoring(), 'intro-loading': loadingHome(), 'intro-entering': intro() === 'entering' }}>
+      <Show when={showBrand()}><BrandWordmark mode={brandMode()} /></Show>
       <Show when={!isRestoring()} fallback={<p>Loading…</p>}>
         <Show when={session().status === 'signedIn' && navigator.current().name !== 'player' && navigator.current().name !== 'server'}>
+          <div class="browse-chrome" inert={loadingHome()} data-light-hidden={loadingHome() ? '' : undefined}>
           <StatusPanel serverName={server()?.name ?? ''} />
           <nav class="sidebar" classList={{ expanded: isNavOpen(), 'bb-glass': config.light.enabled }} aria-label="Main navigation"
             data-light="translucent" data-light-tint="#7fb0ff" data-light-transmit="0.5" data-light-diffuse="0.9"
@@ -151,7 +204,10 @@ export function App() {
               <Icon name={section.icon} /><span>{section.label}</span>
             </button>}</For>
           </nav>
+          </div>
         </Show>
+        <div class="view-content" classList={{ 'browse-content': session().status === 'signedIn' && navigator.current().name !== 'player' && navigator.current().name !== 'server' }}
+          inert={loadingHome()} data-light-hidden={loadingHome() ? '' : undefined}>
         <Switch>
           <Match when={screenOfType('server') || !server()}>
             <ServerScreen initialAddress={server()?.url ?? ''} isBusy={isBusy()} onConnect={connect} />
@@ -164,6 +220,7 @@ export function App() {
           </Match>
           <Match when={session().status === 'signedIn'}>
             <LibraryScreen jellyfin={jellyfin} navigator={navigator} section={navigator.section()}
+              onHomeReady={setHomeReady}
               userName={userName()} serverName={server()?.name ?? ''} onSignOut={() => setConfirmation('signOut')} />
           </Match>
           <Match when={session().status === 'serverUnreachable'}>
@@ -177,6 +234,7 @@ export function App() {
               onCancel={() => currentAttempt?.cancel()} onChangeServer={openServerSettings} />
           </Match>
         </Switch>
+        </div>
       </Show>
       <p class="error" role="alert">{errorMessage()}</p>
       <Show when={confirmation()} keyed>{(action) => <ConfirmModal
