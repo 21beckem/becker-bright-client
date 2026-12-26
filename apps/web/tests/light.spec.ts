@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { signIn } from './fixtures';
 import type {} from '../src/light/types';
 
-declare global { interface Window { __lightDraws: number } }
+declare global { interface Window { __lightDraws: number; __canvasContexts: number } }
 
 test.use({ launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } });
 
@@ -101,17 +101,14 @@ test.describe('Becker Bright lighting', () => {
     await expect(page.locator('html')).toHaveAttribute('data-test-light-target', 'Z–A');
   });
 
-  test('Home waits for every grid and visible artwork, holds, then animates the existing logo into the header', async ({ page }) => {
+  for (const lightEnabled of [true, false]) {
+  test(`Home waits for every grid and artwork, holds, and animates the logo with lighting ${lightEnabled ? 'on' : 'off'}`, async ({ page }) => {
     let releaseResume!: () => void, releaseCatalog!: () => void, releaseArtwork!: () => void, artworkRequested!: () => void;
     const resume = new Promise<void>((resolve) => { releaseResume = resolve; });
     const catalog = new Promise<void>((resolve) => { releaseCatalog = resolve; });
     const artwork = new Promise<void>((resolve) => { releaseArtwork = resolve; });
     const requested = new Promise<void>((resolve) => { artworkRequested = resolve; });
-    const signingIn = signIn(page, { beforeNavigate: async () => {
-      await page.route('**/src/config.ts', async (route) => {
-        const response = await route.fetch();
-        await route.fulfill({ response, body: (await response.text()).replace('splashHoldMilliseconds: 1000', 'splashHoldMilliseconds: 300').replace('splashTransitionMilliseconds: 900', 'splashTransitionMilliseconds: 1400') });
-      });
+    const signingIn = signIn(page, { lightEnabled, splashHoldMilliseconds: 300, splashTransitionMilliseconds: 1400, beforeNavigate: async () => {
       await page.route('https://media.test/Users/u/Items/Resume?**', async (route) => { await resume; await route.fallback(); });
       await page.route('https://media.test/Items?**', async (route) => { await catalog; await route.fallback(); });
       await page.route('https://media.test/**/Images/**', async (route) => { artworkRequested(); await artwork; await route.fallback(); });
@@ -142,6 +139,7 @@ test.describe('Becker Bright lighting', () => {
     await expect(page.locator('[data-focus-key="resume-m"]')).toBeFocused();
     expect(await page.evaluate(() => scrollY)).toBe(0);
   });
+  }
 
   test('failed or empty Home grids settle without trapping viewers on the splash', async ({ page }) => {
     await signIn(page, { beforeNavigate: async () => {
@@ -204,13 +202,30 @@ test.describe('Becker Bright lighting', () => {
     await expect(page.getByRole('button', { name: 'Get a sign-in code' })).toBeVisible();
   });
 
-  test('disabled lighting retains library, focus and playback behavior', async ({ page }) => {
-    await page.route('**/src/config.ts', async (route) => {
-      const response = await route.fetch();
-      await route.fulfill({ response, body: (await response.text()).replace('enabled: true', 'enabled: false') });
-    });
+  test('disabling lighting preserves the full theme, layout, branding and behavior without creating canvas contexts', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const appearance = () => page.evaluate(() => ['body', 'main', '.sidebar', '.status-capsule', '.poster', '.brand-docked', '.art', '.grid'].map((selector) => {
+      const style = getComputedStyle(document.querySelector(selector)!);
+      return Object.fromEntries(['font-family', 'font-size', 'color', 'background-color', 'background-image', 'border-radius', 'padding', 'width', 'height', 'backdrop-filter'].map((property) => [property, style.getPropertyValue(property)]));
+    }));
     await signIn(page);
-    await expect(page.locator('html')).not.toHaveClass(/bb-enabled/);
+    const enabledAppearance = await appearance();
+    await page.addInitScript(() => {
+      window.__canvasContexts = 0;
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (...args) {
+        window.__canvasContexts++;
+        return getContext.apply(this, args);
+      } as typeof getContext;
+    });
+    await signIn(page, { lightEnabled: false });
+    expect(await appearance()).toEqual(enabledAppearance);
+    await expect(page.locator('html')).toHaveClass(/bb-theme/);
+    await expect(page.locator('html')).not.toHaveClass(/bb-light-active/);
+    expect(await page.evaluate(() => window.__canvasContexts)).toBe(0);
+    await expect(page.locator('.brand-docked')).toBeVisible();
+    await expect(page.locator('.sidebar')).toHaveClass(/bb-glass/);
+    await expect(page.locator('.status-capsule')).toHaveClass(/bb-glass/);
     await expect(page.locator('#bb-rays')).toBeHidden();
     await expect(page.locator('#bb-flare')).toBeHidden();
     await expect(page.locator('[data-focus-key="resume-m"]')).toBeFocused();

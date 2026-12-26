@@ -10,7 +10,7 @@ export function installLight() {
   let splash = false;
   let playback = false;
   let disposed = false;
-  root.classList.add('bb-enabled');
+  root.classList.add('bb-light-active');
   rayCanvas.hidden = flareCanvas.hidden = false;
   engine.init({ rayCanvas, flareCanvas, config: config.light, persist: false });
 
@@ -48,7 +48,8 @@ export function installLight() {
       document.removeEventListener('focusout', afterFocus);
       engine.destroy();
       rayCanvas.hidden = flareCanvas.hidden = true;
-      root.classList.remove('bb-enabled', 'bb-playing');
+      root.classList.remove('bb-light-active', 'bb-playing');
+      root.dataset.lightTranslucent = config.light.translucent;
     },
   };
 }

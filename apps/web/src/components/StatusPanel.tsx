@@ -1,6 +1,5 @@
 import { createSignal, onCleanup, onMount } from 'solid-js';
 import { Icon } from './Icon';
-import { config } from '../config';
 
 export function StatusPanel(props: { serverName: string }) {
   const [now, setNow] = createSignal(new Date());
@@ -17,7 +16,7 @@ export function StatusPanel(props: { serverName: string }) {
       window.removeEventListener('offline', update);
     });
   });
-  return <aside class="status-capsule" classList={{ 'bb-glass': config.light.enabled }} aria-label="Connection and time"
+  return <aside class="status-capsule bb-glass" aria-label="Connection and time"
     data-light="translucent" data-light-tint="#ffb070" data-light-transmit="0.5" data-light-diffuse="0.9">
     <span class="connection" role="img" aria-label={connectionLabel()} title={connectionLabel()}>
       <Icon name={online() ? 'wifi' : 'plug-circle-xmark'} />

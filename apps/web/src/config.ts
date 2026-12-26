@@ -22,9 +22,9 @@ export const config: {
   arrowScrollBehavior: 'smooth', // 'smooth' animates scrolling caused by arrow keys
   // Lighting is configured here, never by saved Light Lab settings or a settings UI.
   light: {
-    enabled: true,
+    enabled: false, // rays, flare, and reactive lighting only; appearance/splash stay the same
     fpsCap: 30, // 15, 24, 30, 45, 60, or 0 (display refresh rate)
-    renderScale: 0.5, // 0.35 for weaker devices; 1 for full viewport resolution
+    renderScale: 0.3, // 0.35 for weaker devices; 1 for full viewport resolution
     translucent: 'both', // 'both', 'tint', or 'dim-blur'
     softness: 0.65, // 0–1
     intensity: 1,

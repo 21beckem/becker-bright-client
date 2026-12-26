@@ -5,10 +5,11 @@ or prototype's data, navigation, fake player, or settings panel is shipped.
 
 ## Configuration
 
-`apps/web/src/config.ts` is the source of lighting configuration. `light.enabled` switches
-the integration and its sky/glass theme off. Remaining options are the handoff defaults:
-30 fps, half resolution, all translucent effects, softness 0.65, intensity 1, flare,
-animation, and focus-follow enabled. Use `translucent: 'both' | 'tint' | 'dim-blur'`
+`apps/web/src/config.ts` is the source of lighting configuration. `light.enabled: false`
+only skips the light engine, canvases, flare, and light-reactive overlays. The theme,
+glass appearance, typography, cards, splash timing, and entrance remain unchanged.
+The permanent `.bb-theme` class owns appearance; `.bb-light-active` only exposes the
+running engine's canvases. Use `translucent: 'both' | 'tint' | 'dim-blur'`
 to compare glass modes. The client initializes with `persist: false`, so the prototype's
 `bb-light-config-v1` localStorage entry is neither read nor written. No settings UI was added.
 
@@ -27,9 +28,9 @@ Startup and navigation options live alongside `light` in the same config:
 
 | File under `apps/web/` | Purpose |
 | --- | --- |
-| `index.html` | Decorative, initially hidden canvases before and after the app root; branded page title. |
+| `index.html` | Permanent `.bb-theme` class, decorative initially hidden canvases before and after the app root, branded page title. |
 | `src/config.ts` | Typed lighting options, including the off switch. |
-| `src/main.tsx` | Loads the companion CSS after the original stylesheet. |
+| `src/main.tsx` | Loads the companion CSS after the original stylesheet; applies the configured glass mode even with the engine disabled. |
 | `src/App.tsx` | Installs/cleans up the integration once, derives splash/browsing/player state, keeps Home mounted but inert during loading/hold, orchestrates the entrance, focuses the first option without scrolling toward temporary animation transforms. |
 | `src/homeArtwork.ts` | Cancellable wait for first-screen Home artwork; errors settle and offscreen images remain lazy. |
 | `src/screens/HomeScreen.tsx`, `src/screens/CatalogGrid.tsx`, `src/screens/LibraryScreen.tsx` | Report Home resource readiness; Sort receives light on its visible button. |
@@ -38,7 +39,7 @@ Startup and navigation options live alongside `light` in the same config:
 | `src/light/types.ts` | TypeScript API/config declarations for the classic-script engine. |
 | `src/light/light-engine.js` | Supplied rounded-rectangle WebGL/Canvas2D engine with targeted lifecycle and pause fixes described below. |
 | `src/light/bb-light.css` | Supplied canvas, glass, rim, sheen, glow and palette helpers. |
-| `src/styles.css` | Theme gated on `.bb-enabled`: sky on body, transparent intermediates, root above rays, rounded cards, scaled focus without a white ring, thin progress bars, wordmark, status capsule, reduced-motion styling. |
+| `src/styles.css` | Permanent `.bb-theme`: sky on body, transparent intermediates, root above rays, rounded cards, scaled focus without a white ring, thin progress bars, wordmark, status capsule, reduced-motion styling. `.bb-light-active` only controls light canvases and reactive glow. |
 | `src/components/BrandWordmark.tsx` | Text-based Montserrat splash/login brand with the play-triangle source. |
 | `src/components/StatusPanel.tsx` | Local clock and browser network-availability indicator; no avatar. Network availability is not a server health probe. |
 | `src/screens/PosterGrid.tsx` | Shared cards block and receive light on their visible rounded box; existing artwork, hidden-title option, accessible names, focus keys, and actions remain. |

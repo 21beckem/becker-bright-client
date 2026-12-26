@@ -69,7 +69,9 @@ Configure lighting in `apps/web/src/config.ts` under `light`: `enabled`, `fpsCap
 `renderScale`, `translucent` (`both`, `tint`, `dim-blur`), `softness`, `intensity`,
 `flare`, `motion`, and `followFocus`. These values take precedence over any saved
 Light Lab demo configuration; there is no lighting settings UI or localStorage override.
-Set `enabled: false` to retain the original client theme and skip engine initialization.
+Set `light.enabled: false` to disable rays, flare, and reactive lighting and skip engine
+initialization. The sky palette, glass styling, typography, rounded cards, splash/entrance,
+and navigation remain the same with lighting on or off.
 Video player entry hides both canvases and suspends all light rendering until the view closes,
 including while loading, paused, buffering, or showing an error. Hidden tabs also suspend it;
 reduced motion renders still frames. See [integration notes](docs/light-integration.md).

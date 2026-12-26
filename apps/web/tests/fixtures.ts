@@ -7,7 +7,26 @@ export const episode = (id: string, season: number, number: number) => ({
   ParentIndexNumber: season, IndexNumber: number, Overview: `Overview of ${id}.`,
 });
 
-export async function signIn(page: Page, options: { largeLibrary?: boolean; convertedPlayback?: boolean; catalogSize?: number; beforeNavigate?(): Promise<void> } = {}) {
+export async function signIn(page: Page, options: {
+  largeLibrary?: boolean; convertedPlayback?: boolean; catalogSize?: number;
+  lightEnabled?: boolean; splashHoldMilliseconds?: number; splashTransitionMilliseconds?: number;
+  beforeNavigate?(): Promise<void>;
+} = {}) {
+  // Keep regressions deterministic without changing the owner's local configuration.
+  await page.route('**/src/config.ts', async (route) => {
+    const response = await route.fetch();
+    let body = await response.text();
+    const overrides = {
+      enabled: options.lightEnabled ?? true,
+      splashHoldMilliseconds: options.splashHoldMilliseconds ?? 0,
+      splashTransitionMilliseconds: options.splashTransitionMilliseconds ?? 0,
+      arrowScrollBehavior: 'jump',
+    };
+    for (const [key, value] of Object.entries(overrides)) {
+      body = body.replace(new RegExp(`(\\b${key}:\\s*)(?:true|false|[0-9.]+|["'][^"']*["'])`), (_match, prefix) => prefix + JSON.stringify(value));
+    }
+    await route.fulfill({ response, body });
+  });
   await page.addInitScript(() => {
     localStorage.setItem('jellyfin-session', JSON.stringify({ serverUrl: 'https://media.test', serverName: 'Test server', accessToken: 'test-token' }));
     // Control loading events without fetching or playing an actual media file.

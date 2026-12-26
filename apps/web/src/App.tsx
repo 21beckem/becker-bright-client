@@ -25,7 +25,7 @@ export function App() {
   const navigator = createNavigator();
   const [isNavOpen, setIsNavOpen] = createSignal(false);
   const [confirmation, setConfirmation] = createSignal<'signOut' | 'exit'>();
-  const [intro, setIntro] = createSignal<'loading' | 'entering' | 'done'>(config.light.enabled ? 'loading' : 'done');
+  const [intro, setIntro] = createSignal<'loading' | 'entering' | 'done'>('loading');
   const [homeReady, setHomeReady] = createSignal(false);
   const sections: { id: Section; label: string; icon: string }[] = [
     { id: 'search', label: 'Search', icon: 'magnifying-glass' }, { id: 'home', label: 'Home', icon: 'house' },
@@ -36,8 +36,8 @@ export function App() {
   navigator.setExitHandler(() => setConfirmation('exit'));
   let currentAttempt: QuickConnectAttempt | undefined;
   const authMode = () => isRestoring() || session().status !== 'signedIn' || navigator.current().name === 'server';
-  const loadingHome = createMemo(() => config.light.enabled && session().status === 'signedIn' && intro() === 'loading');
-  const showBrand = () => config.light.enabled && (authMode() || (navigator.current().name === 'library' && navigator.section() === 'home'));
+  const loadingHome = createMemo(() => session().status === 'signedIn' && intro() === 'loading');
+  const showBrand = () => authMode() || (navigator.current().name === 'library' && navigator.section() === 'home');
   const brandMode = () => isRestoring() || loadingHome() ? 'splash' : authMode() ? 'auth' : 'docked';
 
   // Home mounts behind the splash, so readiness reflects the actual grids we will reveal.
@@ -133,7 +133,7 @@ export function App() {
     if (wasSignedIn && !isSignedIn) navigator.reset();
     if (!isSignedIn) {
       setHomeReady(false);
-      setIntro(config.light.enabled ? 'loading' : 'done');
+      setIntro('loading');
     }
     return isSignedIn;
   }, false);
@@ -187,13 +187,13 @@ export function App() {
 
   return (
     <main data-intro={intro()} style={{ '--intro-duration': `${Math.max(0, config.splashTransitionMilliseconds)}ms` }}
-      classList={{ thumb: config.imageStyle === 'thumb', 'tv-layout': session().status === 'signedIn' && navigator.current().name !== 'player', 'auth-layout': config.light.enabled && authMode(), restoring: isRestoring(), 'intro-loading': loadingHome(), 'intro-entering': intro() === 'entering' }}>
+      classList={{ thumb: config.imageStyle === 'thumb', 'tv-layout': session().status === 'signedIn' && navigator.current().name !== 'player', 'auth-layout': authMode(), restoring: isRestoring(), 'intro-loading': loadingHome(), 'intro-entering': intro() === 'entering' }}>
       <Show when={showBrand()}><BrandWordmark mode={brandMode()} /></Show>
       <Show when={!isRestoring()} fallback={<p>Loading…</p>}>
         <Show when={session().status === 'signedIn' && navigator.current().name !== 'player' && navigator.current().name !== 'server'}>
           <div class="browse-chrome" inert={loadingHome()} data-light-hidden={loadingHome() ? '' : undefined}>
           <StatusPanel serverName={server()?.name ?? ''} />
-          <nav class="sidebar" classList={{ expanded: isNavOpen(), 'bb-glass': config.light.enabled }} aria-label="Main navigation"
+          <nav class="sidebar bb-glass" classList={{ expanded: isNavOpen() }} aria-label="Main navigation"
             data-light="translucent" data-light-tint="#7fb0ff" data-light-transmit="0.5" data-light-diffuse="0.9"
             onFocusIn={() => setIsNavOpen(true)} onFocusOut={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsNavOpen(false);
